@@ -1,13 +1,15 @@
 import os
 os.environ["DISABLE_SQLALCHEMY_CEXT_RUNTIME"] = "1"
 
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
 from groq import Groq
 from sqlalchemy import text
 
 from app.core.config import settings as app_settings
-from app.core.database import SessionLocal
+from app.core.database import Base, SessionLocal, engine
+from app.models import models  # noqa: F401
 from app.routers import (
     applications,
     assistant,
@@ -22,11 +24,30 @@ from app.routers import (
     settings,
     skill_gap,
 )
+from scripts.seed_internships import seed as seed_internships_catalog
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    try:
+        Base.metadata.create_all(bind=engine)
+        db = SessionLocal()
+        try:
+            count = db.execute(text("SELECT COUNT(*) FROM internships")).scalar() or 0
+            if count == 0:
+                seed_internships_catalog()
+        finally:
+            db.close()
+    except Exception as exc:
+        print(f"[Startup] Database initialization notice: {exc}")
+    yield
+
 
 app = FastAPI(
     title="InternMatch AI API",
     version="1.0.0",
     description="Complete zero-leak multi-user backend for InternMatch AI",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -57,7 +78,7 @@ def root():
     return {
         "app": "InternMatch AI API",
         "status": "running",
-        "docs": "http://127.0.0.1:8000/docs",
+        "docs": "/docs",
     }
 
 
