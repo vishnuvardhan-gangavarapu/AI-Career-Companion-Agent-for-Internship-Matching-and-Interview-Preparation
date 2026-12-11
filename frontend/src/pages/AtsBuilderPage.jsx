@@ -65,6 +65,50 @@ function getScoreBadge(score) {
   };
 }
 
+function hasAnyResumeContent(data) {
+  if (!data) return false;
+  const textFields = [
+    data.full_name,
+    data.email,
+    data.phone,
+    data.location,
+    data.linkedin,
+    data.github,
+    data.portfolio,
+    data.headline,
+    data.summary,
+  ];
+  if (textFields.some((val) => String(val || '').trim().length > 0)) return true;
+  if ((data.skills || []).length > 0 || (data.soft_skills || []).length > 0) return true;
+
+  const hasNonEmptyObj = (arr) =>
+    (arr || []).some((item) =>
+      Object.values(item || {}).some((v) =>
+        Array.isArray(v) ? v.length > 0 : String(v || '').trim().length > 0
+      )
+    );
+
+  if (
+    hasNonEmptyObj(data.education) ||
+    hasNonEmptyObj(data.experience) ||
+    hasNonEmptyObj(data.projects) ||
+    hasNonEmptyObj(data.certifications)
+  ) {
+    return true;
+  }
+
+  if (
+    (data.custom_sections || []).some(
+      (sec) =>
+        String(sec?.title || '').trim().length > 0 || hasNonEmptyObj(sec?.items || [])
+    )
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 function LiquidGlassSelect({ value, onChange, placeholder, options }) {
   const [open, setOpen] = useState(false);
   const boxRef = useRef(null);
@@ -216,7 +260,7 @@ function AtsScoreRing({ score = 0 }) {
 }
 
 /* ==========================================================================
-   MULTI-LAYOUT LIVE RESUME DOCUMENT PREVIEW (Clean Hyperlinks + Technical & Soft Skills)
+   MULTI-LAYOUT LIVE RESUME DOCUMENT PREVIEW (Clean Hyperlinks + Blank Until Edited)
    ========================================================================== */
 function LiveResumeDocumentPreview({ data, templateId }) {
   const isJakesLatex = templateId === 'jakes_latex';
@@ -231,6 +275,12 @@ function LiveResumeDocumentPreview({ data, templateId }) {
   const isCenteredHeader = isJakesLatex || isHackerRank || isFaangNewGrad;
   const isEduFirst = isFaangNewGrad || isFresherNoExp;
   const fontClass = isJakesLatex || isDataAi ? 'font-serif' : 'font-sans';
+
+  if (!hasAnyResumeContent(data)) {
+    return (
+      <div className={`ats-paper-sheet rounded-2xl min-h-[540px] p-6 sm:p-8 ${fontClass}`} />
+    );
+  }
 
   const primaryContact = [data.email, data.phone, data.location].filter(Boolean);
 
@@ -375,19 +425,27 @@ function LiveResumeDocumentPreview({ data, templateId }) {
     );
   };
 
-  const renderEducationBlock = () =>
-    (data.education || []).length > 0 ? (
+  const renderEducationBlock = () => {
+    const validEdu = (data.education || []).filter(
+      (edu) => edu.degree || edu.institution || edu.year || edu.score
+    );
+    if (validEdu.length === 0) return null;
+    return (
       <div>
         <SectionHeading title="Education" />
         <div className="space-y-1.5">
-          {data.education.map((edu, idx) => (
+          {validEdu.map((edu, idx) => (
             <div key={idx} className="flex items-start justify-between gap-2">
               <div>
-                <div className="font-bold text-slate-950 text-[11.5px]">{edu.degree || 'Degree'}</div>
-                <div className="text-[11px] text-slate-700">
-                  {edu.institution}
-                  {edu.score ? ` • ${edu.score}` : ''}
-                </div>
+                {edu.degree && (
+                  <div className="font-bold text-slate-950 text-[11.5px]">{edu.degree}</div>
+                )}
+                {(edu.institution || edu.score) && (
+                  <div className="text-[11px] text-slate-700">
+                    {edu.institution}
+                    {edu.institution && edu.score ? ` • ${edu.score}` : edu.score || ''}
+                  </div>
+                )}
               </div>
               {edu.year && (
                 <span className="text-[11px] font-semibold text-slate-600 shrink-0">{edu.year}</span>
@@ -396,23 +454,35 @@ function LiveResumeDocumentPreview({ data, templateId }) {
           ))}
         </div>
       </div>
-    ) : null;
+    );
+  };
 
-  const renderExperienceBlock = () =>
-    (data.experience || []).length > 0 ? (
+  const renderExperienceBlock = () => {
+    const validExp = (data.experience || []).filter(
+      (exp) =>
+        exp.role ||
+        exp.company ||
+        exp.duration ||
+        exp.description ||
+        (Array.isArray(exp.highlights) && exp.highlights.length > 0)
+    );
+    if (validExp.length === 0) return null;
+    return (
       <div>
         <SectionHeading title="Experience" />
         <div className="space-y-2">
-          {data.experience.map((exp, idx) => (
+          {validExp.map((exp, idx) => (
             <div key={idx} className="space-y-0.5">
-              <div className="flex items-center justify-between gap-2 font-bold text-slate-950 text-[11.5px]">
-                <span>
-                  {exp.role || 'Role'} {exp.company ? `— ${exp.company}` : ''}
-                </span>
-                {exp.duration && (
-                  <span className="text-[11px] font-semibold text-slate-600">{exp.duration}</span>
-                )}
-              </div>
+              {(exp.role || exp.company || exp.duration) && (
+                <div className="flex items-center justify-between gap-2 font-bold text-slate-950 text-[11.5px]">
+                  <span>
+                    {[exp.role, exp.company].filter(Boolean).join(' — ')}
+                  </span>
+                  {exp.duration && (
+                    <span className="text-[11px] font-semibold text-slate-600">{exp.duration}</span>
+                  )}
+                </div>
+              )}
               {exp.description && (
                 <p className="text-[11px] text-slate-700 whitespace-pre-line">{exp.description}</p>
               )}
@@ -427,18 +497,27 @@ function LiveResumeDocumentPreview({ data, templateId }) {
           ))}
         </div>
       </div>
-    ) : null;
+    );
+  };
 
-  const renderProjectsBlock = () =>
-    (data.projects || []).length > 0 ? (
+  const renderProjectsBlock = () => {
+    const validProj = (data.projects || []).filter(
+      (proj) =>
+        proj.name ||
+        proj.link ||
+        proj.description ||
+        (Array.isArray(proj.tech_stack) && proj.tech_stack.length > 0)
+    );
+    if (validProj.length === 0) return null;
+    return (
       <div>
         <SectionHeading title="Projects" />
         <div className="space-y-2">
-          {data.projects.map((proj, idx) => (
+          {validProj.map((proj, idx) => (
             <div key={idx} className="space-y-0.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-bold text-slate-950 text-[11.5px] inline-flex items-center gap-1.5">
-                  <span>{proj.name || 'Project Title'}</span>
+                  {proj.name && <span>{proj.name}</span>}
                   {proj.link && (
                     <a
                       href={normalizeHref(proj.link)}
@@ -463,16 +542,21 @@ function LiveResumeDocumentPreview({ data, templateId }) {
           ))}
         </div>
       </div>
-    ) : null;
+    );
+  };
 
-  const renderCertificationsBlock = () =>
-    (data.certifications || []).length > 0 ? (
+  const renderCertificationsBlock = () => {
+    const validCerts = (data.certifications || []).filter(
+      (cert) => cert.name || cert.issuer || cert.year || cert.link
+    );
+    if (validCerts.length === 0) return null;
+    return (
       <div>
         <SectionHeading title="Certifications" />
         <div className="space-y-1">
-          {data.certifications.map((cert, idx) => (
+          {validCerts.map((cert, idx) => (
             <div key={idx} className="text-[11px] text-slate-700">
-              <strong className="text-slate-900">{cert.name}</strong>
+              <span>{cert.name}</span>
               {cert.issuer ? ` — ${cert.issuer}` : ''}
               {cert.year ? ` (${cert.year})` : ''}
               {cert.link && (
@@ -489,91 +573,117 @@ function LiveResumeDocumentPreview({ data, templateId }) {
           ))}
         </div>
       </div>
-    ) : null;
+    );
+  };
 
   const renderCustomSectionsBlock = () =>
-    (data.custom_sections || []).map((csec, sIdx) => (
-      <div key={sIdx}>
-        <SectionHeading title={csec.title || 'Additional Section'} />
-        <div className="space-y-1.5">
-          {(csec.items || []).map((item, iIdx) => {
-            if (typeof item === 'string') {
+    (data.custom_sections || []).map((csec, sIdx) => {
+      const validItems = (csec.items || []).filter((item) => {
+        if (typeof item === 'string') return item.trim().length > 0;
+        return (
+          item?.title ||
+          item?.name ||
+          item?.subtitle ||
+          item?.year ||
+          item?.description ||
+          item?.link
+        );
+      });
+      if (!csec.title && validItems.length === 0) return null;
+      return (
+        <div key={sIdx}>
+          {csec.title && <SectionHeading title={csec.title} />}
+          <div className="space-y-1.5">
+            {validItems.map((item, iIdx) => {
+              if (typeof item === 'string') {
+                return (
+                  <div key={iIdx} className="text-[11px] text-slate-700">
+                    - {item}
+                  </div>
+                );
+              }
+              const label = item.title || item.name || item.degree || item.role || '';
+              const sub = item.subtitle || item.institution || item.company || item.issuer || '';
+              const yr = item.year || item.duration || '';
+              const desc = item.description || '';
               return (
-                <div key={iIdx} className="text-[11px] text-slate-700">
-                  • {item}
+                <div key={iIdx} className="space-y-0.5">
+                  {(label || sub || yr || item.link) && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-slate-950 text-[11.5px] inline-flex items-center gap-1.5">
+                        <span>
+                          {label}
+                          {sub ? ` — ${sub}` : ''}
+                        </span>
+                        {item.link && (
+                          <a
+                            href={normalizeHref(item.link)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-blue-700 underline font-bold text-[10.5px]"
+                          >
+                            Link ↗
+                          </a>
+                        )}
+                      </span>
+                      {yr && <span className="text-[11px] font-semibold text-slate-600">{yr}</span>}
+                    </div>
+                  )}
+                  {desc && <p className="text-[11px] text-slate-700 whitespace-pre-line">{desc}</p>}
                 </div>
               );
-            }
-            const label = item.title || item.name || item.degree || item.role || '';
-            const sub = item.subtitle || item.institution || item.company || item.issuer || '';
-            const yr = item.year || item.duration || '';
-            const desc = item.description || '';
-            return (
-              <div key={iIdx} className="space-y-0.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold text-slate-950 text-[11.5px] inline-flex items-center gap-1.5">
-                    <span>
-                      {label}
-                      {sub ? ` — ${sub}` : ''}
-                    </span>
-                    {item.link && (
-                      <a
-                        href={normalizeHref(item.link)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-blue-700 underline font-bold text-[10.5px]"
-                      >
-                        Link ↗
-                      </a>
-                    )}
-                  </span>
-                  {yr && <span className="text-[11px] font-semibold text-slate-600">{yr}</span>}
-                </div>
-                {desc && <p className="text-[11px] text-slate-700 whitespace-pre-line">{desc}</p>}
-              </div>
-            );
-          })}
+            })}
+          </div>
         </div>
-      </div>
-    ));
+      );
+    });
+
+  const hasHeaderInfo =
+    data.full_name || data.headline || primaryContact.length > 0 || socialLinks.length > 0;
 
   if (isModernSidebar) {
     return (
       <div className={`ats-paper-sheet rounded-2xl overflow-hidden text-slate-900 text-xs leading-relaxed ${fontClass}`}>
         <div className="grid grid-cols-12 min-h-[540px]">
           <div className="col-span-4 bg-slate-100/90 border-r border-slate-200 p-5 space-y-4">
-            <div className="space-y-1 border-b border-slate-300 pb-3">
-              <h3 className="text-base font-extrabold text-slate-950 leading-tight">
-                {data.full_name || 'Your Full Name'}
-              </h3>
-              {data.headline && (
-                <div className="text-[11px] font-bold text-blue-700">{data.headline}</div>
-              )}
-            </div>
-
-            <div className="space-y-1.5 text-[10.5px] text-slate-700">
-              <div className="text-[10px] font-extrabold uppercase tracking-wider text-blue-700">
-                Contact & Profiles
+            {(data.full_name || data.headline) && (
+              <div className="space-y-1 border-b border-slate-300 pb-3">
+                {data.full_name && (
+                  <h3 className="text-base font-extrabold text-slate-950 leading-tight">
+                    {data.full_name}
+                  </h3>
+                )}
+                {data.headline && (
+                  <div className="text-[11px] font-bold text-blue-700">{data.headline}</div>
+                )}
               </div>
-              {data.email && <div className="break-all">✉ {data.email}</div>}
-              {data.phone && <div>☎ {data.phone}</div>}
-              {data.location && <div>📍 {data.location}</div>}
-              {socialLinks.length > 0 && (
-                <div className="flex flex-wrap gap-2 pt-1">
-                  {socialLinks.map((s) => (
-                    <a
-                      key={s.label}
-                      href={normalizeHref(s.url)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="px-2 py-0.5 rounded bg-blue-50 border border-blue-200 text-blue-700 font-bold text-[10px] underline"
-                    >
-                      {s.label} ↗
-                    </a>
-                  ))}
+            )}
+
+            {(data.email || data.phone || data.location || socialLinks.length > 0) && (
+              <div className="space-y-1.5 text-[10.5px] text-slate-700">
+                <div className="text-[10px] font-extrabold uppercase tracking-wider text-blue-700">
+                  Contact & Profiles
                 </div>
-              )}
-            </div>
+                {data.email && <div className="break-all">✉ {data.email}</div>}
+                {data.phone && <div>☎ {data.phone}</div>}
+                {data.location && <div>📍 {data.location}</div>}
+                {socialLinks.length > 0 && (
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {socialLinks.map((s) => (
+                      <a
+                        key={s.label}
+                        href={normalizeHref(s.url)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-2 py-0.5 rounded bg-blue-50 border border-blue-200 text-blue-700 font-bold text-[10px] underline"
+                      >
+                        {s.label} ↗
+                      </a>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             {renderSkillsBlock()}
             {renderEducationBlock()}
@@ -594,20 +704,24 @@ function LiveResumeDocumentPreview({ data, templateId }) {
   if (isExecutiveBanner) {
     return (
       <div className={`ats-paper-sheet rounded-2xl overflow-hidden text-slate-900 text-xs leading-relaxed ${fontClass}`}>
-        <div className="bg-slate-900 text-white px-7 py-5 space-y-1.5">
-          <h3 className="text-xl font-extrabold tracking-tight">
-            {data.full_name || 'Your Full Name'}
-          </h3>
-          {data.headline && (
-            <div className="text-xs font-semibold text-sky-300">{data.headline}</div>
-          )}
-          {primaryContact.length > 0 && (
-            <div className="text-[11px] text-slate-300">
-              {primaryContact.join('  •  ')}
-            </div>
-          )}
-          {renderCleanLinksBar(true)}
-        </div>
+        {hasHeaderInfo && (
+          <div className="bg-slate-900 text-white px-7 py-5 space-y-1.5">
+            {data.full_name && (
+              <h3 className="text-xl font-extrabold tracking-tight">
+                {data.full_name}
+              </h3>
+            )}
+            {data.headline && (
+              <div className="text-xs font-semibold text-sky-300">{data.headline}</div>
+            )}
+            {primaryContact.length > 0 && (
+              <div className="text-[11px] text-slate-300">
+                {primaryContact.join('  •  ')}
+              </div>
+            )}
+            {renderCleanLinksBar(true)}
+          </div>
+        )}
 
         <div className="p-6 sm:p-7 space-y-4">
           {renderSummaryBlock()}
@@ -623,27 +737,31 @@ function LiveResumeDocumentPreview({ data, templateId }) {
   }
 
   return (
-    <div className={`ats-paper-sheet rounded-2xl p-6 sm:p-8 text-slate-900 space-y-3.5 text-xs leading-relaxed ${fontClass}`}>
-      <div
-        className={`pb-3 ${
-          isCenteredHeader ? 'text-center border-b-2 border-slate-900' : 'border-b border-slate-300'
-        } space-y-1`}
-      >
-        <h3 className="text-xl font-extrabold tracking-tight text-slate-950">
-          {data.full_name || 'Your Full Name'}
-        </h3>
-        {data.headline && (
-          <div className={`text-xs font-bold ${isEduFirst ? 'text-blue-700' : 'text-slate-700'}`}>
-            {data.headline}
-          </div>
-        )}
-        {primaryContact.length > 0 && (
-          <div className="text-[11px] text-slate-600 font-medium">
-            {primaryContact.join('  |  ')}
-          </div>
-        )}
-        {renderCleanLinksBar(false)}
-      </div>
+    <div className={`ats-paper-sheet rounded-2xl min-h-[540px] p-6 sm:p-8 text-slate-900 space-y-3.5 text-xs leading-relaxed ${fontClass}`}>
+      {hasHeaderInfo && (
+        <div
+          className={`pb-3 ${
+            isCenteredHeader ? 'text-center border-b-2 border-slate-900' : 'border-b border-slate-300'
+          } space-y-1`}
+        >
+          {data.full_name && (
+            <h3 className="text-xl font-extrabold tracking-tight text-slate-950">
+              {data.full_name}
+            </h3>
+          )}
+          {data.headline && (
+            <div className={`text-xs font-bold ${isEduFirst ? 'text-blue-700' : 'text-slate-700'}`}>
+              {data.headline}
+            </div>
+          )}
+          {primaryContact.length > 0 && (
+            <div className="text-[11px] text-slate-600 font-medium">
+              {primaryContact.join('  |  ')}
+            </div>
+          )}
+          {renderCleanLinksBar(false)}
+        </div>
+      )}
 
       {isEduFirst ? (
         <>
@@ -695,7 +813,7 @@ export default function AtsBuilderPage() {
   const [activeVersionId, setActiveVersionId] = useState(null);
   const [draftName, setDraftName] = useState('My ATS Resume');
   const [builderData, setBuilderData] = useState(EMPTY_BUILDER_DATA);
-  const [builderSourceMode, setBuilderSourceMode] = useState('profile');
+  const [builderSourceMode, setBuilderSourceMode] = useState('scratch');
   const [atsGuidanceNotes, setAtsGuidanceNotes] = useState([]);
   const [newSkillInput, setNewSkillInput] = useState('');
   const [newSoftSkillInput, setNewSoftSkillInput] = useState('');
@@ -786,16 +904,7 @@ export default function AtsBuilderPage() {
     setActiveVersionId(null);
     setDraftName('Custom Resume From Scratch');
     setAtsGuidanceNotes([]);
-    setBuilderData({
-      ...EMPTY_BUILDER_DATA,
-      skills: [],
-      soft_skills: [],
-      education: [{ degree: '', institution: '', year: '', score: '' }],
-      experience: [],
-      projects: [{ name: '', link: '', tech_stack: [], description: '' }],
-      certifications: [],
-      custom_sections: [],
-    });
+    setBuilderData(EMPTY_BUILDER_DATA);
     setBanner({
       type: 'success',
       text: 'Started a clean blank resume from scratch! Fill in any sections you want on the left.',
@@ -804,8 +913,7 @@ export default function AtsBuilderPage() {
 
   useEffect(() => {
     loadInitialData();
-    handleInitFromProfile(true);
-  }, [loadInitialData, handleInitFromProfile]);
+  }, [loadInitialData]);
 
   const ensureSavedVersionId = async (forceNew = false) => {
     const payload = {

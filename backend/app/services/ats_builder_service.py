@@ -1,5 +1,6 @@
 import html
 import io
+import re
 from typing import Any, Dict, List, Optional
 
 import docx
@@ -80,14 +81,27 @@ ATS_TEMPLATES = [
 ]
 
 
-def _esc(val: Any) -> str:
+def _clean_text(val: Any) -> str:
+    """Normalize characters that cause missing-glyph squares (■) in PDF/DOCX renderers."""
     if val is None:
         return ""
-    return html.escape(str(val))
+    s = str(val)
+    # Non-breaking hyphen (\u2011), hyphen (\u2010), minus sign (\u2212) -> standard ASCII hyphen
+    s = re.sub(r"[\u2010\u2011\u2212]", "-", s)
+    # Remove soft hyphen (\u00ad) and zero-width chars
+    s = re.sub(r"[\u00ad\u200b-\u200d\ufeff]", "", s)
+    return s.strip()
+
+
+def _esc(val: Any) -> str:
+    cleaned = _clean_text(val)
+    if not cleaned:
+        return ""
+    return html.escape(cleaned)
 
 
 def _normalize_url(url: str) -> str:
-    clean = str(url or "").strip()
+    clean = _clean_text(url)
     if not clean:
         return ""
     if clean.startswith("http://") or clean.startswith("https://") or clean.startswith("mailto:"):
@@ -128,31 +142,43 @@ def _add_docx_hyperlink(paragraph, url: str, text: str, color_hex: str = "1D4ED8
 
     new_run.append(rPr)
     t = OxmlElement("w:t")
-    t.text = text
+    t.text = _clean_text(text)
     new_run.append(t)
     hyperlink.append(new_run)
     paragraph._p.append(hyperlink)
 
 
+def _format_cert_pdf(cert: Dict[str, Any], include_issuer: bool = True) -> str:
+    name = _esc(cert.get("name"))
+    issuer = _esc(cert.get("issuer")) if include_issuer else ""
+    year = _esc(cert.get("year"))
+    link = _pdf_link(cert.get("link"), "Credential") if cert.get("link") else ""
+
+    main_parts = [p for p in [name, issuer] if p]
+    line = " — ".join(main_parts)
+    if year:
+        line = f"{line} ({year})" if line else f"({year})"
+    if link:
+        line = f"{line} ({link})" if line else f"({link})"
+    return f"• {line}" if line else ""
+
+
 def _format_custom_item_pdf(item: Any) -> str:
     if isinstance(item, dict):
-        title = item.get("title") or item.get("name") or ""
-        sub = item.get("subtitle") or item.get("organization") or ""
-        yr = item.get("year") or item.get("duration") or ""
-        desc = item.get("description") or ""
-        link = item.get("link") or ""
-        parts = [
-            p
-            for p in [
-                f"<b>{_esc(title)}</b>" if title else "",
-                _esc(sub),
-                f"({_esc(yr)})" if yr else "",
-                _pdf_link(link, "Link") if link else "",
-            ]
-            if p
-        ]
-        head = " — ".join(parts)
-        return f"{head}: {_esc(desc)}" if head and desc else (head or _esc(desc))
+        title = _esc(item.get("title") or item.get("name") or "")
+        sub = _esc(item.get("subtitle") or item.get("organization") or "")
+        yr = _esc(item.get("year") or item.get("duration") or "")
+        desc = _esc(item.get("description") or "")
+        link = _pdf_link(item.get("link"), "Link") if item.get("link") else ""
+
+        head_parts = [p for p in [f"<b>{title}</b>" if title else "", sub] if p]
+        head = " — ".join(head_parts)
+        if yr:
+            head = f"{head} ({yr})" if head else f"({yr})"
+        if link:
+            head = f"{head} ({link})" if head else f"({link})"
+
+        return f"{head}: {desc}" if head and desc else (head or desc)
     return _esc(item)
 
 
@@ -310,7 +336,7 @@ def render_resume_pdf_bytes(content: Dict[str, Any], template_id: str = "jakes_l
             content.get("phone"),
             content.get("location"),
         ]
-        if p
+        if _clean_text(p)
     ]
     social_links = [
         p
@@ -358,13 +384,13 @@ def render_resume_pdf_bytes(content: Dict[str, Any], template_id: str = "jakes_l
             story.append(Spacer(1, 2))
 
     def append_summary():
-        if content.get("summary"):
+        if _clean_text(content.get("summary")):
             append_section_heading("Professional Summary")
             story.append(Paragraph(_esc(content["summary"]), body_style))
 
     def append_skills():
-        skills = content.get("skills") or []
-        soft_skills = content.get("soft_skills") or []
+        skills = [s for s in (content.get("skills") or []) if _clean_text(s)]
+        soft_skills = [s for s in (content.get("soft_skills") or []) if _clean_text(s)]
         if skills or soft_skills:
             append_section_heading("Skills & Core Competencies")
             if skills:
@@ -387,42 +413,52 @@ def render_resume_pdf_bytes(content: Dict[str, Any], template_id: str = "jakes_l
         if education:
             append_section_heading("Education")
             for edu in education:
-                line = (
-                    f"<b>{_esc(edu.get('degree'))}</b> — {_esc(edu.get('institution'))} "
-                    f"({_esc(edu.get('year'))}) {_esc(edu.get('score'))}"
-                )
-                story.append(Paragraph(line.strip(), body_style))
+                deg = _esc(edu.get("degree"))
+                inst = _esc(edu.get("institution"))
+                yr = _esc(edu.get("year"))
+                score = _esc(edu.get("score"))
+                head = " — ".join([p for p in [f"<b>{deg}</b>" if deg else "", inst] if p])
+                tail = " ".join([p for p in [f"({yr})" if yr else "", score] if p])
+                line = f"{head} {tail}".strip()
+                if line:
+                    story.append(Paragraph(line, body_style))
 
     def append_experience():
         experiences = content.get("experience") or []
         if experiences:
             append_section_heading("Experience")
             for exp in experiences:
-                header = (
-                    f"<b>{_esc(exp.get('role'))}</b> — {_esc(exp.get('company'))} "
-                    f"({_esc(exp.get('duration'))})"
-                )
-                story.append(Paragraph(header, body_style))
-                if exp.get("description"):
+                role = _esc(exp.get("role"))
+                comp = _esc(exp.get("company"))
+                dur = _esc(exp.get("duration"))
+                head = " — ".join([p for p in [f"<b>{role}</b>" if role else "", comp] if p])
+                if dur:
+                    head = f"{head} ({dur})" if head else f"({dur})"
+                if head:
+                    story.append(Paragraph(head, body_style))
+                if _clean_text(exp.get("description")):
                     story.append(Paragraph(f"• {_esc(exp['description'])}", body_style))
                 for hl in exp.get("highlights") or []:
-                    story.append(Paragraph(f"• {_esc(hl)}", body_style))
+                    if _clean_text(hl):
+                        story.append(Paragraph(f"• {_esc(hl)}", body_style))
 
     def append_projects():
         projects = content.get("projects") or []
         if projects:
             append_section_heading("Projects")
             for proj in projects:
-                tech = ", ".join(_esc(t) for t in (proj.get("tech_stack") or []))
+                tech = ", ".join(_esc(t) for t in (proj.get("tech_stack") or []) if _clean_text(t))
                 link_anchor = (
-                    f" ({_pdf_link(proj['link'], 'Live Link')})" if proj.get("link") else ""
+                    f" ({_pdf_link(proj['link'], 'Live Link')})" if _clean_text(proj.get("link")) else ""
                 )
+                proj_name = _esc(proj.get("name"))
                 title_line = (
-                    f"<b>{_esc(proj.get('name'))}</b>{link_anchor}"
+                    f"<b>{proj_name}</b>{link_anchor}"
                     + (f"  |  <i>{tech}</i>" if tech else "")
                 )
-                story.append(Paragraph(title_line, body_style))
-                if proj.get("description"):
+                if title_line.strip():
+                    story.append(Paragraph(title_line, body_style))
+                if _clean_text(proj.get("description")):
                     story.append(Paragraph(f"• {_esc(proj['description'])}", body_style))
 
     def append_certs():
@@ -430,22 +466,20 @@ def render_resume_pdf_bytes(content: Dict[str, Any], template_id: str = "jakes_l
         if certs:
             append_section_heading("Certifications")
             for c in certs:
-                c_link = f" ({_pdf_link(c['link'], 'Credential')})" if c.get("link") else ""
-                story.append(
-                    Paragraph(
-                        f"• <b>{_esc(c.get('name'))}</b> — {_esc(c.get('issuer'))} ({_esc(c.get('year'))}){c_link}",
-                        body_style,
-                    )
-                )
+                formatted = _format_cert_pdf(c, include_issuer=True)
+                if formatted:
+                    story.append(Paragraph(formatted, body_style))
 
     def append_custom():
         for custom in content.get("custom_sections") or []:
             title = custom.get("title") or custom.get("section_title")
             items = custom.get("items") or []
-            if title:
+            if _clean_text(title):
                 append_section_heading(title)
                 for item in items:
-                    story.append(Paragraph(f"• {_format_custom_item_pdf(item)}", body_style))
+                    formatted_item = _format_custom_item_pdf(item)
+                    if formatted_item:
+                        story.append(Paragraph(f"• {formatted_item}", body_style))
 
     if is_two_col:
         left_flow = []
@@ -453,49 +487,65 @@ def render_resume_pdf_bytes(content: Dict[str, Any], template_id: str = "jakes_l
 
         if content.get("skills"):
             left_flow.append(Paragraph("TECHNICAL SKILLS", sec_style))
-            left_flow.append(Paragraph("<br/>".join(f"• {_esc(s)}" for s in content["skills"]), body_style))
+            left_flow.append(Paragraph("<br/>".join(f"• {_esc(s)}" for s in content["skills"] if _clean_text(s)), body_style))
         if content.get("soft_skills"):
             left_flow.append(Paragraph("SOFT SKILLS", sec_style))
-            left_flow.append(Paragraph("<br/>".join(f"• {_esc(s)}" for s in content["soft_skills"]), body_style))
+            left_flow.append(Paragraph("<br/>".join(f"• {_esc(s)}" for s in content["soft_skills"] if _clean_text(s)), body_style))
         if content.get("education"):
             left_flow.append(Paragraph("EDUCATION", sec_style))
             for edu in content["education"]:
-                left_flow.append(
-                    Paragraph(
-                        f"<b>{_esc(edu.get('degree'))}</b><br/>{_esc(edu.get('institution'))}<br/>{_esc(edu.get('year'))} {_esc(edu.get('score'))}",
-                        body_style,
-                    )
-                )
+                parts = [
+                    p
+                    for p in [
+                        f"<b>{_esc(edu.get('degree'))}</b>" if _clean_text(edu.get("degree")) else "",
+                        _esc(edu.get("institution")),
+                        " ".join([x for x in [f"({_esc(edu.get('year'))})" if _clean_text(edu.get("year")) else "", _esc(edu.get("score"))] if x]),
+                    ]
+                    if p
+                ]
+                if parts:
+                    left_flow.append(Paragraph("<br/>".join(parts), body_style))
         if content.get("certifications"):
             left_flow.append(Paragraph("CERTIFICATIONS", sec_style))
             for c in content["certifications"]:
-                left_flow.append(Paragraph(f"• <b>{_esc(c.get('name'))}</b> ({_esc(c.get('year'))})", body_style))
+                formatted = _format_cert_pdf(c, include_issuer=False)
+                if formatted:
+                    left_flow.append(Paragraph(formatted, body_style))
 
-        if content.get("summary"):
+        if _clean_text(content.get("summary")):
             right_flow.append(Paragraph("PROFESSIONAL SUMMARY", sec_style))
             right_flow.append(Paragraph(_esc(content["summary"]), body_style))
         if content.get("experience"):
             right_flow.append(Paragraph("EXPERIENCE", sec_style))
             for exp in content["experience"]:
-                right_flow.append(
-                    Paragraph(f"<b>{_esc(exp.get('role'))}</b> — {_esc(exp.get('company'))} ({_esc(exp.get('duration'))})", body_style)
-                )
-                if exp.get("description"):
+                role = _esc(exp.get("role"))
+                comp = _esc(exp.get("company"))
+                dur = _esc(exp.get("duration"))
+                head = " — ".join([p for p in [f"<b>{role}</b>" if role else "", comp] if p])
+                if dur:
+                    head = f"{head} ({dur})" if head else f"({dur})"
+                if head:
+                    right_flow.append(Paragraph(head, body_style))
+                if _clean_text(exp.get("description")):
                     right_flow.append(Paragraph(f"• {_esc(exp['description'])}", body_style))
         if content.get("projects"):
             right_flow.append(Paragraph("PROJECTS", sec_style))
             for proj in content["projects"]:
-                tech = ", ".join(_esc(t) for t in (proj.get("tech_stack") or []))
-                link_anchor = f" ({_pdf_link(proj['link'], 'Live Link')})" if proj.get("link") else ""
-                right_flow.append(Paragraph(f"<b>{_esc(proj.get('name'))}</b>{link_anchor} [{tech}]", body_style))
-                if proj.get("description"):
+                tech = ", ".join(_esc(t) for t in (proj.get("tech_stack") or []) if _clean_text(t))
+                link_anchor = f" ({_pdf_link(proj['link'], 'Live Link')})" if _clean_text(proj.get("link")) else ""
+                proj_name = _esc(proj.get("name"))
+                tech_part = f" [{tech}]" if tech else ""
+                right_flow.append(Paragraph(f"<b>{proj_name}</b>{link_anchor}{tech_part}", body_style))
+                if _clean_text(proj.get("description")):
                     right_flow.append(Paragraph(f"• {_esc(proj['description'])}", body_style))
         for custom in content.get("custom_sections") or []:
             title = custom.get("title") or custom.get("section_title")
-            if title:
+            if _clean_text(title):
                 right_flow.append(Paragraph(_esc(title).upper(), sec_style))
                 for item in custom.get("items") or []:
-                    right_flow.append(Paragraph(f"• {_format_custom_item_pdf(item)}", body_style))
+                    formatted_item = _format_custom_item_pdf(item)
+                    if formatted_item:
+                        right_flow.append(Paragraph(f"• {formatted_item}", body_style))
 
         grid = Table([[left_flow, right_flow]], colWidths=[175, 348])
         grid.setStyle(
@@ -534,18 +584,18 @@ def render_resume_pdf_bytes(content: Dict[str, Any], template_id: str = "jakes_l
 
 def render_resume_docx_bytes(content: Dict[str, Any]) -> bytes:
     document = docx.Document()
-    h = document.add_heading(content.get("full_name") or "Candidate Name", level=0)
+    h = document.add_heading(_clean_text(content.get("full_name") or "Candidate Name"), level=0)
     h.runs[0].font.color.rgb = RGBColor(15, 23, 42)
 
     contact_parts = [
-        str(p)
+        _clean_text(p)
         for p in [
             content.get("headline"),
             content.get("email"),
             content.get("phone"),
             content.get("location"),
         ]
-        if p
+        if _clean_text(p)
     ]
     p_contact = document.add_paragraph(" | ".join(contact_parts))
     social_items = [
@@ -553,7 +603,7 @@ def render_resume_docx_bytes(content: Dict[str, Any]) -> bytes:
         ("GitHub", content.get("github")),
         ("Portfolio", content.get("portfolio")),
     ]
-    active_socials = [(lbl, url) for lbl, url in social_items if url]
+    active_socials = [(lbl, url) for lbl, url in social_items if _clean_text(url)]
     if active_socials:
         if contact_parts:
             p_contact.add_run("  |  ")
@@ -563,72 +613,110 @@ def render_resume_docx_bytes(content: Dict[str, Any]) -> bytes:
             _add_docx_hyperlink(p_contact, url, lbl)
     p_contact.paragraph_format.space_after = Pt(8)
 
-    if content.get("summary"):
+    if _clean_text(content.get("summary")):
         document.add_heading("Professional Summary", level=1)
-        document.add_paragraph(str(content["summary"]))
+        document.add_paragraph(_clean_text(content["summary"]))
 
     if content.get("skills"):
-        document.add_heading("Technical Skills", level=1)
-        document.add_paragraph(", ".join(str(s) for s in content["skills"]))
+        clean_skills = [_clean_text(s) for s in content["skills"] if _clean_text(s)]
+        if clean_skills:
+            document.add_heading("Technical Skills", level=1)
+            document.add_paragraph(", ".join(clean_skills))
 
     if content.get("soft_skills"):
-        document.add_heading("Soft Skills", level=1)
-        document.add_paragraph(", ".join(str(s) for s in content["soft_skills"]))
+        clean_soft = [_clean_text(s) for s in content["soft_skills"] if _clean_text(s)]
+        if clean_soft:
+            document.add_heading("Soft Skills", level=1)
+            document.add_paragraph(", ".join(clean_soft))
 
     if content.get("experience"):
         document.add_heading("Experience", level=1)
         for exp in content["experience"]:
-            p = document.add_paragraph()
-            p.add_run(
-                f"{exp.get('role', '')} — {exp.get('company', '')} ({exp.get('duration', '')})"
-            ).bold = True
-            if exp.get("description"):
-                document.add_paragraph(str(exp["description"]), style="List Bullet")
+            role = _clean_text(exp.get("role"))
+            comp = _clean_text(exp.get("company"))
+            dur = _clean_text(exp.get("duration"))
+            head = " — ".join([p for p in [role, comp] if p])
+            if dur:
+                head = f"{head} ({dur})" if head else f"({dur})"
+            if head:
+                p = document.add_paragraph()
+                p.add_run(head).bold = True
+            if _clean_text(exp.get("description")):
+                document.add_paragraph(_clean_text(exp["description"]), style="List Bullet")
             for hl in exp.get("highlights") or []:
-                document.add_paragraph(str(hl), style="List Bullet")
+                if _clean_text(hl):
+                    document.add_paragraph(_clean_text(hl), style="List Bullet")
 
     if content.get("projects"):
         document.add_heading("Projects", level=1)
         for proj in content["projects"]:
-            tech = ", ".join(proj.get("tech_stack") or [])
+            tech = ", ".join(_clean_text(t) for t in (proj.get("tech_stack") or []) if _clean_text(t))
             p = document.add_paragraph()
-            p.add_run(f"{proj.get('name', '')}").bold = True
-            if proj.get("link"):
+            p.add_run(_clean_text(proj.get("name"))).bold = True
+            if _clean_text(proj.get("link")):
                 p.add_run(" (")
                 _add_docx_hyperlink(p, proj["link"], "Live Link")
                 p.add_run(")")
             if tech:
                 p.add_run(f" [{tech}]")
-            if proj.get("description"):
-                document.add_paragraph(str(proj["description"]), style="List Bullet")
+            if _clean_text(proj.get("description")):
+                document.add_paragraph(_clean_text(proj["description"]), style="List Bullet")
 
     if content.get("education"):
         document.add_heading("Education", level=1)
         for edu in content["education"]:
-            document.add_paragraph(
-                f"{edu.get('degree', '')} — {edu.get('institution', '')} ({edu.get('year', '')}) {edu.get('score', '')}".strip()
-            )
+            deg = _clean_text(edu.get("degree"))
+            inst = _clean_text(edu.get("institution"))
+            yr = _clean_text(edu.get("year"))
+            score = _clean_text(edu.get("score"))
+            head = " — ".join([p for p in [deg, inst] if p])
+            tail = " ".join([p for p in [f"({yr})" if yr else "", score] if p])
+            line = f"{head} {tail}".strip()
+            if line:
+                document.add_paragraph(line)
 
     if content.get("certifications"):
         document.add_heading("Certifications", level=1)
         for cert in content["certifications"]:
-            p = document.add_paragraph(style="List Bullet")
-            p.add_run(f"{cert.get('name', '')} — {cert.get('issuer', '')} ({cert.get('year', '')})".strip())
-            if cert.get("link"):
-                p.add_run(" (")
-                _add_docx_hyperlink(p, cert["link"], "Credential")
-                p.add_run(")")
+            name = _clean_text(cert.get("name"))
+            issuer = _clean_text(cert.get("issuer"))
+            yr = _clean_text(cert.get("year"))
+            link = _clean_text(cert.get("link"))
+
+            main_line = " — ".join([p for p in [name, issuer] if p])
+            if yr:
+                main_line = f"{main_line} ({yr})" if main_line else f"({yr})"
+
+            if main_line or link:
+                p = document.add_paragraph(style="List Bullet")
+                if main_line:
+                    p.add_run(main_line)
+                if link:
+                    p.add_run(" (" if main_line else "")
+                    _add_docx_hyperlink(p, link, "Credential")
+                    if main_line:
+                        p.add_run(")")
 
     for custom in content.get("custom_sections") or []:
-        title = custom.get("title") or custom.get("section_title")
+        title = _clean_text(custom.get("title") or custom.get("section_title"))
         if title:
-            document.add_heading(str(title), level=1)
+            document.add_heading(title, level=1)
             for item in custom.get("items") or []:
                 if isinstance(item, dict):
-                    txt = f"{item.get('title', '')} — {item.get('subtitle', '')} ({item.get('year', '')}): {item.get('description', '')}".strip()
-                    document.add_paragraph(txt, style="List Bullet")
+                    t = _clean_text(item.get("title") or item.get("name"))
+                    sub = _clean_text(item.get("subtitle") or item.get("organization"))
+                    yr = _clean_text(item.get("year") or item.get("duration"))
+                    desc = _clean_text(item.get("description"))
+                    head = " — ".join([p for p in [t, sub] if p])
+                    if yr:
+                        head = f"{head} ({yr})" if head else f"({yr})"
+                    txt = f"{head}: {desc}" if head and desc else (head or desc)
+                    if txt:
+                        document.add_paragraph(txt, style="List Bullet")
                 else:
-                    document.add_paragraph(str(item), style="List Bullet")
+                    cleaned_item = _clean_text(item)
+                    if cleaned_item:
+                        document.add_paragraph(cleaned_item, style="List Bullet")
 
     out = io.BytesIO()
     document.save(out)
