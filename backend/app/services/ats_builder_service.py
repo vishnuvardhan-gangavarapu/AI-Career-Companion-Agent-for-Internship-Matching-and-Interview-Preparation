@@ -1,6 +1,7 @@
 import html
 import io
 import re
+import unicodedata
 from typing import Any, Dict, List, Optional
 
 import docx
@@ -80,17 +81,45 @@ ATS_TEMPLATES = [
     },
 ]
 
+# Safe WinAnsi characters allowed beyond ASCII (em-dash, en-dash, bullet, smart quotes, ellipsis)
+_ALLOWED_EXTENDED = {
+    "\u2013",  # – en dash
+    "\u2014",  # — em dash
+    "\u2022",  # • bullet
+    "\u2018",  # ‘ left single quote
+    "\u2019",  # ’ right single quote
+    "\u201c",  # “ left double quote
+    "\u201d",  # ” right double quote
+    "\u2026",  # … ellipsis
+}
+
 
 def _clean_text(val: Any) -> str:
-    """Normalize characters that cause missing-glyph squares (■) in PDF/DOCX renderers."""
+    """Ensure every character is safely renderable by ReportLab PDF fonts (no ■ boxes)."""
     if val is None:
         return ""
     s = str(val)
-    # Non-breaking hyphen (\u2011), hyphen (\u2010), minus sign (\u2212) -> standard ASCII hyphen
-    s = re.sub(r"[\u2010\u2011\u2212]", "-", s)
-    # Remove soft hyphen (\u00ad) and zero-width chars
-    s = re.sub(r"[\u00ad\u200b-\u200d\ufeff]", "", s)
-    return s.strip()
+    # Remove invisible zero-width and soft-hyphen characters
+    s = re.sub(r"[\u00ad\u200b-\u200f\u202a-\u202e\ufeff]", "", s)
+
+    out: list[str] = []
+    for ch in s:
+        code = ord(ch)
+        if ch in ("\n", "\r", "\t") or 32 <= code <= 126:
+            out.append(ch)
+        elif ch in _ALLOWED_EXTENDED:
+            out.append(ch)
+        elif unicodedata.category(ch) == "Pd" or code in (0x2212, 0x2043, 0xFE63, 0xFF0D):
+            # Any Unicode Dash Punctuation (\u2010-\u2015, etc.) or minus sign -> ASCII hyphen
+            out.append("-")
+        elif 160 <= code <= 255:
+            # Standard Latin-1 characters (accented letters, degree, etc.) supported by WinAnsi
+            out.append(ch)
+        else:
+            # Any unsupported symbol/control char (like \u0082-\u009f or PUA glyph) -> ASCII hyphen
+            out.append("-")
+
+    return "".join(out).strip()
 
 
 def _esc(val: Any) -> str:
