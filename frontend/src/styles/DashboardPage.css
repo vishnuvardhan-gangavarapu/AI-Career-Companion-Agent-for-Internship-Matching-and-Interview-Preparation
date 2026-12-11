@@ -1,0 +1,123 @@
+/* ==========================================================================
+   DASHBOARD PAGE — PURE ULTRA-FROSTED LIQUID GLASS & EXECUTIVE BENTO UI
+   File: frontend/src/styles/DashboardPage.css
+   ========================================================================== */
+
+html {
+  scroll-behavior: smooth;
+}
+
+.dash-scroll-root {
+  scroll-behavior: smooth;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Primary Pure Frosted Liquid Glass Hero */
+.dash-bento-hero {
+  position: relative;
+  background: linear-gradient(
+    140deg,
+    rgba(255, 255, 255, 0.58) 0%,
+    rgba(219, 234, 254, 0.36) 50%,
+    rgba(237, 233, 254, 0.4) 100%
+  );
+  backdrop-filter: blur(84px) saturate(280%) brightness(1.04);
+  -webkit-backdrop-filter: blur(84px) saturate(280%) brightness(1.04);
+  border: 1.5px solid rgba(255, 255, 255, 0.98);
+  box-shadow:
+    0 34px 76px -18px rgba(15, 23, 42, 0.16),
+    0 14px 32px -8px rgba(37, 99, 235, 0.14),
+    inset 0 2.5px 2px rgba(255, 255, 255, 1),
+    inset 0 -3px 10px rgba(125, 211, 252, 0.24);
+  overflow: hidden;
+  will-change: transform, opacity;
+}
+
+/* Pure Ultra-Frosted Liquid Glass Bento Panel */
+.dash-liquid-panel {
+  position: relative;
+  background: linear-gradient(
+    148deg,
+    rgba(255, 255, 255, 0.56) 0%,
+    rgba(248, 250, 252, 0.36) 55%,
+    rgba(239, 246, 255, 0.38) 100%
+  );
+  backdrop-filter: blur(80px) saturate(275%) brightness(1.03);
+  -webkit-backdrop-filter: blur(80px) saturate(275%) brightness(1.03);
+  border: 1.5px solid rgba(255, 255, 255, 0.98);
+  box-shadow:
+    0 26px 58px -16px rgba(15, 23, 42, 0.13),
+    0 10px 24px -6px rgba(37, 99, 235, 0.09),
+    inset 0 2px 1.5px rgba(255, 255, 255, 1),
+    inset 0 -2px 6px rgba(148, 163, 184, 0.18);
+  transition:
+    transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 240ms ease;
+  will-change: transform;
+  overflow: hidden;
+}
+
+.dash-liquid-panel-hover:hover {
+  transform: translateY(-5px) scale(1.005);
+  border-color: rgba(147, 197, 253, 0.98);
+  box-shadow:
+    0 34px 68px -16px rgba(37, 99, 235, 0.18),
+    0 12px 28px -6px rgba(14, 165, 233, 0.12),
+    inset 0 2px 2px rgba(255, 255, 255, 1);
+}
+
+/* Inner Refractive Sub-Tile */
+.dash-inner-tile {
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.72) 0%,
+    rgba(248, 250, 252, 0.48) 100%
+  );
+  backdrop-filter: blur(44px) saturate(250%);
+  -webkit-backdrop-filter: blur(44px) saturate(250%);
+  border: 1.5px solid rgba(255, 255, 255, 0.96);
+  box-shadow:
+    0 10px 24px -10px rgba(15, 23, 42, 0.08),
+    inset 0 1.5px 1px rgba(255, 255, 255, 1);
+  transition:
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 260ms ease,
+    border-color 200ms ease,
+    background 200ms ease;
+}
+
+.dash-inner-tile:hover {
+  transform: translateY(-3px);
+  background: rgba(255, 255, 255, 0.88);
+  border-color: rgba(147, 197, 253, 0.98);
+  box-shadow:
+    0 16px 32px -10px rgba(37, 99, 235, 0.15),
+    inset 0 1.5px 1px rgba(255, 255, 255, 1);
+}
+
+/* Daily Tip Gradient Glass Card */
+.dash-tip-glass {
+  position: relative;
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.64) 0%,
+    rgba(224, 242, 254, 0.42) 52%,
+    rgba(254, 243, 199, 0.36) 100%
+  );
+  backdrop-filter: blur(80px) saturate(275%) brightness(1.03);
+  -webkit-backdrop-filter: blur(80px) saturate(275%) brightness(1.03);
+  border: 1.5px solid rgba(255, 255, 255, 0.98);
+  box-shadow:
+    0 26px 58px -16px rgba(15, 23, 42, 0.13),
+    inset 0 2px 1.5px rgba(255, 255, 255, 1);
+  overflow: hidden;
+}
+
+.dash-pill-badge {
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(28px) saturate(220%);
+  -webkit-backdrop-filter: blur(28px) saturate(220%);
+  border: 1px solid rgba(255, 255, 255, 0.98);
+  box-shadow: 0 4px 12px -4px rgba(15, 23, 42, 0.08);
+}

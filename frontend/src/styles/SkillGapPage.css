@@ -1,0 +1,97 @@
+/* ==========================================================================
+   SKILL GAP & GUIDED LEARNING — PURE ULTRA-FROSTED REAL LIQUID GLASS UI
+   File: frontend/src/styles/SkillGapPage.css
+   ========================================================================== */
+
+.sg-glass-hero {
+  position: relative;
+  background: linear-gradient(
+    142deg,
+    rgba(255, 255, 255, 0.58) 0%,
+    rgba(237, 233, 254, 0.36) 52%,
+    rgba(224, 242, 254, 0.38) 100%
+  );
+  backdrop-filter: blur(88px) saturate(285%) brightness(1.04);
+  -webkit-backdrop-filter: blur(88px) saturate(285%) brightness(1.04);
+  border: 1.5px solid rgba(255, 255, 255, 0.98);
+  box-shadow:
+    0 34px 76px -18px rgba(15, 23, 42, 0.16),
+    0 14px 32px -8px rgba(124, 58, 237, 0.13),
+    inset 0 2.5px 2px rgba(255, 255, 255, 1),
+    inset 0 -3px 10px rgba(196, 181, 253, 0.25);
+  overflow: hidden;
+}
+
+.sg-glass-card {
+  position: relative;
+  background: linear-gradient(
+    150deg,
+    rgba(255, 255, 255, 0.56) 0%,
+    rgba(248, 250, 252, 0.36) 55%,
+    rgba(239, 246, 255, 0.38) 100%
+  );
+  backdrop-filter: blur(82px) saturate(280%) brightness(1.03);
+  -webkit-backdrop-filter: blur(82px) saturate(280%) brightness(1.03);
+  border: 1.5px solid rgba(255, 255, 255, 0.98);
+  box-shadow:
+    0 26px 58px -16px rgba(15, 23, 42, 0.13),
+    0 10px 24px -6px rgba(37, 99, 235, 0.09),
+    inset 0 2px 1.5px rgba(255, 255, 255, 1),
+    inset 0 -2px 6px rgba(148, 163, 184, 0.18);
+  transition: transform 250ms cubic-bezier(0.22, 1, 0.36, 1), border-color 220ms ease;
+}
+
+.sg-glass-card:hover {
+  border-color: rgba(167, 139, 250, 0.95);
+}
+
+.sg-inner-tile {
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.7) 0%,
+    rgba(248, 250, 252, 0.46) 100%
+  );
+  backdrop-filter: blur(44px) saturate(250%);
+  -webkit-backdrop-filter: blur(44px) saturate(250%);
+  border: 1.5px solid rgba(255, 255, 255, 0.96);
+  box-shadow:
+    0 10px 24px -10px rgba(15, 23, 42, 0.08),
+    inset 0 1.5px 1px rgba(255, 255, 255, 1);
+}
+
+.sg-input {
+  width: 100%;
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(32px) saturate(230%);
+  -webkit-backdrop-filter: blur(32px) saturate(230%);
+  border: 1.5px solid rgba(255, 255, 255, 0.96);
+  border-radius: 1rem;
+  padding: 0.6rem 0.9rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: #0f172a;
+  transition: border-color 180ms ease, box-shadow 180ms ease, background 180ms ease;
+}
+
+.sg-input:focus {
+  outline: none;
+  background: rgba(255, 255, 255, 0.96);
+  border-color: #7c3aed;
+  box-shadow: 0 0 0 4px rgba(124, 58, 237, 0.14);
+}
+
+.sg-modal-glass {
+  background: linear-gradient(
+    150deg,
+    rgba(255, 255, 255, 0.85) 0%,
+    rgba(245, 243, 255, 0.72) 55%,
+    rgba(240, 249, 255, 0.72) 100%
+  );
+  backdrop-filter: blur(88px) saturate(285%) brightness(1.03);
+  -webkit-backdrop-filter: blur(88px) saturate(285%) brightness(1.03);
+  border: 1.5px solid rgba(255, 255, 255, 1);
+  box-shadow:
+    0 40px 90px -16px rgba(15, 23, 42, 0.3),
+    0 16px 36px -8px rgba(124, 58, 237, 0.18),
+    inset 0 2.5px 2px rgba(255, 255, 255, 1);
+}

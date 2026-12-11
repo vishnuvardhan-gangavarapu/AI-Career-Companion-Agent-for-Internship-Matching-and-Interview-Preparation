@@ -1,0 +1,26 @@
+Set-Content -Path ".gitignore" -Value @"
+# Python & Backend
+venv/
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.env
+.env.*
+backend/.env
+backend/.env.*
+backend/storage/
+backend/uploads/
+
+# Frontend & Node
+node_modules/
+frontend/node_modules/
+frontend/dist/
+.vite/
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+"@

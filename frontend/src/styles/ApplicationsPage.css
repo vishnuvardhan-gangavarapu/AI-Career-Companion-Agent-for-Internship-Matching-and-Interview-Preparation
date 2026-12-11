@@ -1,0 +1,102 @@
+/* ==========================================================================
+   APPLICATIONS TRACKER PAGE — ULTRA-FROSTED REAL LIQUID GLASS UI
+   File: frontend/src/styles/ApplicationsPage.css
+   ========================================================================== */
+
+.app-glass-hero {
+  position: relative;
+  background: linear-gradient(
+    142deg,
+    rgba(255, 255, 255, 0.56) 0%,
+    rgba(209, 250, 229, 0.34) 48%,
+    rgba(224, 242, 254, 0.38) 100%
+  );
+  backdrop-filter: blur(84px) saturate(280%) brightness(1.04);
+  -webkit-backdrop-filter: blur(84px) saturate(280%) brightness(1.04);
+  border: 1.5px solid rgba(255, 255, 255, 0.98);
+  box-shadow:
+    0 34px 76px -18px rgba(15, 23, 42, 0.16),
+    0 14px 32px -8px rgba(16, 185, 129, 0.14),
+    inset 0 2.5px 2px rgba(255, 255, 255, 1),
+    inset 0 -3px 10px rgba(110, 231, 183, 0.24);
+  overflow: hidden;
+}
+
+.app-stat-pill {
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.62) 0%,
+    rgba(248, 250, 252, 0.38) 100%
+  );
+  backdrop-filter: blur(56px) saturate(260%);
+  -webkit-backdrop-filter: blur(56px) saturate(260%);
+  border: 1.5px solid rgba(255, 255, 255, 0.98);
+  box-shadow:
+    0 18px 40px -14px rgba(15, 23, 42, 0.11),
+    inset 0 2px 1.5px rgba(255, 255, 255, 1);
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), border-color 200ms ease, box-shadow 220ms ease;
+}
+
+.app-stat-pill:hover {
+  transform: translateY(-3px);
+  border-color: rgba(147, 197, 253, 0.98);
+}
+
+.app-card {
+  position: relative;
+  background: linear-gradient(
+    150deg,
+    rgba(255, 255, 255, 0.54) 0%,
+    rgba(248, 250, 252, 0.34) 55%,
+    rgba(239, 246, 255, 0.36) 100%
+  );
+  backdrop-filter: blur(76px) saturate(275%) brightness(1.03);
+  -webkit-backdrop-filter: blur(76px) saturate(275%) brightness(1.03);
+  border: 1.5px solid rgba(255, 255, 255, 0.98);
+  box-shadow:
+    0 26px 58px -16px rgba(15, 23, 42, 0.13),
+    0 10px 24px -6px rgba(37, 99, 235, 0.09),
+    inset 0 2px 1.5px rgba(255, 255, 255, 1),
+    inset 0 -2px 6px rgba(148, 163, 184, 0.18);
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 280ms ease, border-color 220ms ease;
+  overflow: hidden;
+}
+
+.app-card:hover {
+  transform: translateY(-3px);
+  border-color: rgba(147, 197, 253, 0.98);
+  box-shadow:
+    0 34px 68px -16px rgba(37, 99, 235, 0.16),
+    0 12px 28px -6px rgba(16, 185, 129, 0.11),
+    inset 0 2px 2px rgba(255, 255, 255, 1);
+}
+
+.app-inner-tile {
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.66) 0%,
+    rgba(248, 250, 252, 0.42) 100%
+  );
+  backdrop-filter: blur(44px) saturate(250%);
+  -webkit-backdrop-filter: blur(44px) saturate(250%);
+  border: 1.5px solid rgba(255, 255, 255, 0.96);
+  box-shadow:
+    0 10px 24px -10px rgba(15, 23, 42, 0.08),
+    inset 0 1.5px 1px rgba(255, 255, 255, 1);
+}
+
+.app-modal-glass {
+  background: linear-gradient(
+    150deg,
+    rgba(255, 255, 255, 0.82) 0%,
+    rgba(240, 249, 255, 0.68) 55%,
+    rgba(245, 243, 255, 0.66) 100%
+  );
+  backdrop-filter: blur(84px) saturate(280%) brightness(1.03);
+  -webkit-backdrop-filter: blur(84px) saturate(280%) brightness(1.03);
+  border: 1.5px solid rgba(255, 255, 255, 1);
+  box-shadow:
+    0 40px 90px -16px rgba(15, 23, 42, 0.3),
+    0 16px 36px -8px rgba(37, 99, 235, 0.18),
+    inset 0 2.5px 2px rgba(255, 255, 255, 1);
+}
