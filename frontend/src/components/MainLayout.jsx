@@ -8,7 +8,6 @@ import api, {
   TOKEN_STORAGE_KEY,
 } from '../api/client';
 import { ACTIVITY_STORAGE_KEY, RESUME_SYNC_EVENT, useAuth } from '../context/AuthContext';
-import BrandLogo from './BrandLogo';
 import FloatingAiAssistant from './FloatingAiAssistant';
 import {
   ApplicationsColorIcon,
@@ -453,10 +452,18 @@ export default function MainLayout() {
             className="flex items-center shrink-0 cursor-pointer"
           >
             {sidebarOpen || mobileOpen ? (
-              <BrandLogo className="h-9 w-auto object-contain" />
+              <img
+                src="/logo.png"
+                alt="InternMatch AI"
+                className="h-9 w-auto max-w-[185px] object-contain transition-opacity duration-200"
+              />
             ) : (
-              <div className="w-10 h-10 rounded-full bg-white/85 backdrop-blur-xl border border-white shadow-sm overflow-hidden flex items-center justify-start p-1 hover:scale-105 transition-transform">
-                <BrandLogo className="h-8 max-w-none object-cover object-left" />
+              <div className="w-10 h-10 rounded-full bg-white/85 backdrop-blur-xl border border-white shadow-sm flex items-center justify-center p-1.5 hover:scale-105 transition-transform">
+                <img
+                  src="/icon.svg"
+                  alt="InternMatch AI"
+                  className="w-full h-full object-contain"
+                />
               </div>
             )}
           </Link>
