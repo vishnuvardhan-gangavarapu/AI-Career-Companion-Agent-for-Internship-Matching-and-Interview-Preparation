@@ -116,7 +116,7 @@ def run_resume_analysis_pipeline(resume_id: int, user_id: int, analysis_id: int)
 
         # STEP 1: File Validation & Text Extraction
         current_step_idx = 0
-        step_logs = _update_step(db, analysis, step_logs, 0, "running", "Reading document text & links...")
+        step_logs = _update_step(db, analysis, step_logs, 0, "running", "Reading document layout, text & links...")
         if not file_path.exists():
             raise RuntimeError("Uploaded resume file not found on server storage.")
 
@@ -151,16 +151,36 @@ def run_resume_analysis_pipeline(resume_id: int, user_id: int, analysis_id: int)
             step_logs,
             1,
             "completed",
-            f"Found {len(regex_data['regex_matched_skills'])} catalog skills. {photo_detail}",
+            f"Found {len(regex_data['regex_matched_skills'])} matched skills. {photo_detail}",
         )
 
-        # STEP 3: AI Structured Parsing via Groq (Separating Technical & Soft Skills)
+        # STEP 3: AI Structured Parsing via Groq
         current_step_idx = 2
-        step_logs = _update_step(db, analysis, step_logs, 2, "running", "Structuring identity, skills & sections...")
+        step_logs = _update_step(db, analysis, step_logs, 2, "running", "Structuring all resume sections & skills...")
+
+        has_dedicated = regex_data.get("has_dedicated_skill_sections", False)
+        if has_dedicated:
+            skill_instruction = (
+                "CRITICAL RULE FOR SKILLS EXTRACTION:\n"
+                "1. Extract `skills` (technical skills) ONLY from the resume's dedicated Technical Skills / Skills / Core Competencies section(s). "
+                "Do NOT infer or pull extra technologies from Projects, Work Experience bullets, Education/Coursework, Summary, or Achievements.\n"
+                "2. Extract `soft_skills` ONLY from the resume's dedicated Soft Skills / Interpersonal Skills section(s). "
+                "Do NOT infer soft skills from summary prose or project descriptions.\n"
+                "3. Keep each skill concise and canonical without duplicates like HTML and HTML5.\n\n"
+            )
+        else:
+            skill_instruction = (
+                "CRITICAL RULE FOR SKILLS EXTRACTION:\n"
+                "This resume does not have a dedicated Skills heading. Extract canonical technical skills (`skills`) "
+                "and soft skills (`soft_skills`) clearly demonstrated in the resume without duplicates.\n\n"
+            )
 
         system_prompt = (
-            "You are an expert ATS resume parser. Extract ALL information accurately from any resume format "
-            "(fresher, student, graduate, post-graduate, or experienced). Return ONLY valid JSON with these exact keys:\n"
+            "You are an expert ATS resume parser. Extract EVERY single detail accurately from any resume format "
+            "(single-column, two-column, fresher, student, graduate, or experienced) without omitting any section, "
+            "project, job, degree, certification, achievement, or custom section.\n\n"
+            f"{skill_instruction}"
+            "Return ONLY valid JSON with these exact keys:\n"
             "{\n"
             '  "full_name": "candidate full name printed on the resume",\n'
             '  "email": "candidate email address on the resume",\n'
@@ -172,30 +192,34 @@ def run_resume_analysis_pipeline(resume_id: int, user_id: int, analysis_id: int)
             '  "target_role": "best matching primary job/internship role title",\n'
             '  "location": "city, state/country or empty string",\n'
             '  "summary": "2-3 sentence professional summary",\n'
-            '  "skills": ["unique canonical technical, programming, tool, framework, and domain hard skills without duplicates like HTML and HTML5"],\n'
-            '  "soft_skills": ["interpersonal and soft skills explicitly mentioned or demonstrated such as Communication, Leadership, Team Collaboration, Problem Solving, Time Management, Adaptability"],\n'
+            '  "skills": ["unique canonical technical skills"],\n'
+            '  "soft_skills": ["unique canonical soft skills"],\n'
             '  "education": [{"degree": "", "institution": "", "location": "", "year": "", "score": ""}],\n'
             '  "experience": [{"role": "", "company": "", "duration": "", "highlights": [""]}],\n'
             '  "projects": [{"name": "", "link": "", "tech_stack": [""], "description": ""}],\n'
-            '  "certifications": [{"name": "", "issuer": "", "year": ""}],\n'
+            '  "certifications": [{"name": "", "issuer": "", "year": "", "link": ""}],\n'
             '  "achievements": ["awards, hackathons, rankings"],\n'
-            '  "extra_sections": [{"title": "Publications / Volunteering / Languages / Leadership", "items": ["detail"]}]\n'
+            '  "extra_sections": [{"title": "Publications / Volunteering / Languages / Additional Information", "items": ["detail"]}]\n'
             "}"
         )
         user_prompt = (
-            f"Deterministic regex & hyperlink hints: {regex_data}\n\n"
-            f"Resume Text:\n{raw_text[:15000]}"
+            f"Extracted Technical Skills Section Text:\n{regex_data.get('tech_skills_section_text') or '(None found)'}\n\n"
+            f"Extracted Soft Skills Section Text:\n{regex_data.get('soft_skills_section_text') or '(None found)'}\n\n"
+            f"Contact & Link Hints: emails={regex_data['emails']}, phones={regex_data['phones']}, "
+            f"linkedin={regex_data.get('linkedin')}, github={regex_data.get('github')}, "
+            f"portfolio={regex_data.get('portfolio')}, all_urls={regex_data.get('urls')}\n\n"
+            f"Full Resume Text:\n{raw_text[:16000]}"
         )
         ai_parsed = chat_completion_json(
             system_prompt=system_prompt,
             user_prompt=user_prompt,
             use_reasoning_model=True,
-            temperature=0.1,
+            temperature=0.05,
         )
 
         extracted_name = sanitize_text(str(ai_parsed.get("full_name") or ""))
         if not extracted_name:
-            first_lines = [ln.strip() for ln in raw_text.splitlines() if ln.strip()]
+            first_lines = [ln.strip().lstrip("#").strip() for ln in raw_text.splitlines() if ln.strip()]
             if first_lines and len(first_lines[0]) <= 60 and "@" not in first_lines[0]:
                 extracted_name = sanitize_text(first_lines[0])
 
@@ -217,14 +241,19 @@ def run_resume_analysis_pipeline(resume_id: int, user_id: int, analysis_id: int)
 
         raw_ai_hard = _clean_string_list(ai_parsed.get("skills"))
         raw_ai_soft = _clean_string_list(ai_parsed.get("soft_skills"))
-        regex_hard = [s for s in regex_data["regex_matched_skills"] if not is_soft_skill(s)]
-        regex_soft = [s for s in regex_data["regex_matched_skills"] if is_soft_skill(s)]
+
+        regex_hard = [s for s in regex_data.get("regex_tech_skills", []) if not is_soft_skill(s)]
+        regex_soft = [s for s in regex_data.get("regex_soft_skills", []) if is_soft_skill(s)]
 
         merged_tech_skills = _dedupe_skills(
-            [s for s in raw_ai_hard if not is_soft_skill(s)] + regex_hard
+            [s for s in raw_ai_hard if not is_soft_skill(s)]
+            + [s for s in raw_ai_soft if not is_soft_skill(s)]
+            + regex_hard
         )
         merged_soft_skills = _dedupe_skills(
-            raw_ai_soft + [s for s in raw_ai_hard if is_soft_skill(s)] + regex_soft
+            [s for s in raw_ai_soft if is_soft_skill(s)]
+            + [s for s in raw_ai_hard if is_soft_skill(s)]
+            + regex_soft
         )
 
         extracted_payload = {

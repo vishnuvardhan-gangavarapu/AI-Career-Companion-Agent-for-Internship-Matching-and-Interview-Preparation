@@ -1,10 +1,12 @@
 import io
 import re
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import docx
+import pymupdf.layout  # noqa: F401 - activates multi-column reading-order layout analysis
 import pymupdf
+import pymupdf4llm
 from PIL import Image
 
 EMAIL_REGEX = re.compile(r"[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}")
@@ -12,6 +14,67 @@ PHONE_REGEX = re.compile(r"(?:\+?\d{1,3}[\s\-]?)?(?:\(?\d{3,5}\)?[\s\-]?)?\d{3,5
 URL_REGEX = re.compile(r"https?://[^\s<>\"')]+|www\.[^\s<>\"')]+", re.IGNORECASE)
 LINKEDIN_REGEX = re.compile(r"(?:https?://)?(?:www\.)?linkedin\.com/in/[a-zA-Z0-9\-_%]+/?", re.IGNORECASE)
 GITHUB_REGEX = re.compile(r"(?:https?://)?(?:www\.)?github\.com/[a-zA-Z0-9\-_]+/?", re.IGNORECASE)
+
+TECH_SKILL_HEADERS = {
+    "technical skills",
+    "skills",
+    "core skills",
+    "core competencies",
+    "technical competencies",
+    "technologies",
+    "tech stack",
+    "tools & technologies",
+    "tools and technologies",
+    "skills & technologies",
+    "programming skills",
+    "it skills",
+    "key skills",
+}
+
+SOFT_SKILL_HEADERS = {
+    "soft skills",
+    "interpersonal skills",
+    "personal skills",
+    "soft skills & interpersonal strengths",
+    "interpersonal strengths",
+    "professional skills",
+    "behavioral skills",
+    "people skills",
+}
+
+OTHER_SECTION_HEADERS = {
+    "professional summary",
+    "summary",
+    "career objective",
+    "objective",
+    "profile",
+    "about me",
+    "professional experience",
+    "work experience",
+    "experience",
+    "employment history",
+    "internships",
+    "projects",
+    "personal projects",
+    "academic projects",
+    "key projects",
+    "education",
+    "academic qualifications",
+    "certifications",
+    "certificates",
+    "licenses & certifications",
+    "achievements",
+    "achievements & activities",
+    "awards",
+    "honors",
+    "publications",
+    "volunteering",
+    "languages",
+    "additional information",
+    "extracurricular activities",
+    "references",
+    "declaration",
+}
 
 SOFT_SKILL_CANONICALS = {
     "communication",
@@ -29,6 +92,8 @@ SOFT_SKILL_CANONICALS = {
     "presentation skills",
     "emotional intelligence",
     "mentoring",
+    "fast learning",
+    "analytical thinking",
 }
 
 SKILL_ALIASES = {
@@ -73,6 +138,83 @@ def is_soft_skill(raw: str) -> bool:
     return normalize_skill_name(raw) in SOFT_SKILL_CANONICALS
 
 
+def _strip_markdown_heading_syntax(line: str) -> str:
+    s = line.strip()
+    s = re.sub(r"^#{1,6}\s*", "", s)
+    s = s.strip("*_").strip()
+    return s
+
+
+def _classify_section_line(line: str) -> Tuple[Optional[str], str]:
+    """
+    Classifies a line as ('tech_skills' | 'soft_skills' | 'other', inline_remainder).
+    Supports both standalone headings ('TECHNICAL SKILLS') and inline headings
+    ('Technical Skills: Python, React, SQL').
+    """
+    cleaned = _strip_markdown_heading_syntax(line)
+    if not cleaned or cleaned.startswith(("•", "-", "*")):
+        return None, ""
+
+    # Check inline heading pattern: "Header: value1, value2"
+    if ":" in cleaned:
+        prefix, _, remainder = cleaned.partition(":")
+        prefix_norm = " ".join(prefix.strip("*_ ").lower().split())
+        if len(prefix_norm) <= 45:
+            if prefix_norm in TECH_SKILL_HEADERS:
+                return "tech_skills", remainder.strip()
+            if prefix_norm in SOFT_SKILL_HEADERS:
+                return "soft_skills", remainder.strip()
+            if prefix_norm in OTHER_SECTION_HEADERS:
+                return "other", remainder.strip()
+        return None, ""
+
+    # Standalone heading pattern
+    if len(cleaned) <= 55:
+        low = " ".join(cleaned.lower().split())
+        if low in TECH_SKILL_HEADERS:
+            return "tech_skills", ""
+        if low in SOFT_SKILL_HEADERS:
+            return "soft_skills", ""
+        if low in OTHER_SECTION_HEADERS:
+            return "other", ""
+
+    return None, ""
+
+
+def extract_dedicated_skill_sections(text: str) -> Tuple[str, str]:
+    """
+    Extracts ONLY the text under dedicated Technical Skills and Soft Skills headings
+    (both standalone and inline), ignoring Projects, Experience, and Coursework.
+    """
+    clean_body = sanitize_text(text)
+    tech_lines: List[str] = []
+    soft_lines: List[str] = []
+    current_bucket: Optional[str] = None
+
+    for raw_line in clean_body.splitlines():
+        heading_type, inline_val = _classify_section_line(raw_line)
+        if heading_type == "tech_skills":
+            current_bucket = "tech"
+            if inline_val:
+                tech_lines.append(inline_val)
+            continue
+        if heading_type == "soft_skills":
+            current_bucket = "soft"
+            if inline_val:
+                soft_lines.append(inline_val)
+            continue
+        if heading_type == "other":
+            current_bucket = None
+            continue
+
+        if current_bucket == "tech" and raw_line.strip():
+            tech_lines.append(raw_line.strip())
+        elif current_bucket == "soft" and raw_line.strip():
+            soft_lines.append(raw_line.strip())
+
+    return "\n".join(tech_lines), "\n".join(soft_lines)
+
+
 def extract_hyperlinks_from_file(file_path: Path) -> List[str]:
     """Extracts clickable URI annotations from PDF/DOCX so anchor links like LINKEDIN | GITHUB | PORTFOLIO are captured."""
     suffix = file_path.suffix.lower()
@@ -101,11 +243,25 @@ def extract_hyperlinks_from_file(file_path: Path) -> List[str]:
 
 
 def extract_text_from_file(file_path: Path) -> str:
+    """
+    Uses layout-aware extraction for PDFs (preserving natural multi-column reading order)
+    and paragraph + table extraction for DOCX.
+    """
     suffix = file_path.suffix.lower()
     if suffix == ".pdf":
+        # 1. Layout-aware Markdown extraction handles multi-column sidebars & tables cleanly
+        try:
+            md_text = pymupdf4llm.to_markdown(str(file_path))
+            cleaned_md = sanitize_text(md_text)
+            if len(cleaned_md) >= 35:
+                return cleaned_md
+        except Exception:
+            pass
+
+        # 2. Fallback to standard PyMuPDF block extraction
         doc = pymupdf.open(str(file_path))
         try:
-            pages_text = [page.get_text("text", sort=True) for page in doc]
+            pages_text = [page.get_text("text") for page in doc]
             return sanitize_text("\n".join(pages_text))
         finally:
             doc.close()
@@ -120,7 +276,7 @@ def extract_text_from_file(file_path: Path) -> str:
             for row in table.rows:
                 row_vals = [cell.text.strip() for cell in row.cells if cell.text.strip()]
                 if row_vals:
-                    parts.append(" | ".join(row_vals))
+                    parts.append(" | ".join(dict.fromkeys(row_vals)))
         return sanitize_text("\n".join(parts))
 
     if suffix == ".txt":
@@ -171,6 +327,26 @@ def extract_embedded_photo_bytes(file_path: Path) -> Optional[bytes]:
     return None
 
 
+def _match_skills_in_block(block: str, known_normalized_skills: Dict[str, str]) -> List[str]:
+    if not block.strip():
+        return []
+    lowered_text = f" {block.lower()} "
+    seen_norms = set()
+    matched: List[str] = []
+    for norm_name, display_name in known_normalized_skills.items():
+        canonical = normalize_skill_name(norm_name)
+        if canonical in seen_norms:
+            continue
+        if len(norm_name) <= 2:
+            pattern = rf"(?<![a-z0-9+#]){re.escape(norm_name)}(?![a-z0-9+#])"
+        else:
+            pattern = rf"(?<![a-z0-9]){re.escape(norm_name)}(?![a-z0-9])"
+        if re.search(pattern, lowered_text):
+            seen_norms.add(canonical)
+            matched.append(display_name)
+    return sorted(list(set(matched)))
+
+
 def regex_scan_resume(
     text: str,
     known_normalized_skills: Dict[str, str],
@@ -208,20 +384,18 @@ def regex_scan_resume(
             portfolio_url = u if u.startswith("http") else f"https://{u}"
             break
 
-    lowered_text = f" {clean_body.lower()} "
-    seen_norms = set()
-    matched_skills: List[str] = []
-    for norm_name, display_name in known_normalized_skills.items():
-        canonical = normalize_skill_name(norm_name)
-        if canonical in seen_norms:
-            continue
-        if len(norm_name) <= 2:
-            pattern = rf"(?<![a-z0-9+#]){re.escape(norm_name)}(?![a-z0-9+#])"
-        else:
-            pattern = rf"(?<![a-z0-9]){re.escape(norm_name)}(?![a-z0-9])"
-        if re.search(pattern, lowered_text):
-            seen_norms.add(canonical)
-            matched_skills.append(display_name)
+    tech_section_text, soft_section_text = extract_dedicated_skill_sections(clean_body)
+    has_dedicated_sections = bool(tech_section_text.strip() or soft_section_text.strip())
+
+    if has_dedicated_sections:
+        # Strict mode: match ONLY inside dedicated Technical & Soft Skills sections
+        regex_tech_skills = _match_skills_in_block(tech_section_text, known_normalized_skills)
+        regex_soft_skills = _match_skills_in_block(soft_section_text, known_normalized_skills)
+    else:
+        # Fallback mode: resume has no dedicated Skills heading, so scan full document
+        all_matched = _match_skills_in_block(clean_body, known_normalized_skills)
+        regex_tech_skills = [s for s in all_matched if not is_soft_skill(s)]
+        regex_soft_skills = [s for s in all_matched if is_soft_skill(s)]
 
     return {
         "emails": emails[:3],
@@ -230,5 +404,10 @@ def regex_scan_resume(
         "github": github_url,
         "portfolio": portfolio_url,
         "urls": combined_urls[:12],
-        "regex_matched_skills": sorted(list(set(matched_skills))),
+        "has_dedicated_skill_sections": has_dedicated_sections,
+        "tech_skills_section_text": tech_section_text,
+        "soft_skills_section_text": soft_section_text,
+        "regex_tech_skills": regex_tech_skills,
+        "regex_soft_skills": regex_soft_skills,
+        "regex_matched_skills": sorted(list(set(regex_tech_skills + regex_soft_skills))),
     }
