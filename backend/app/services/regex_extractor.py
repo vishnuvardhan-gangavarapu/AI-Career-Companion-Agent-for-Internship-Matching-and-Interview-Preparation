@@ -4,9 +4,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import docx
-import pymupdf.layout  # noqa: F401 - activates multi-column reading-order layout analysis
 import pymupdf
-import pymupdf4llm
 from PIL import Image
 
 EMAIL_REGEX = re.compile(r"[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}")
@@ -138,7 +136,7 @@ def is_soft_skill(raw: str) -> bool:
     return normalize_skill_name(raw) in SOFT_SKILL_CANONICALS
 
 
-def _strip_markdown_heading_syntax(line: str) -> str:
+def _strip_heading_markers(line: str) -> str:
     s = line.strip()
     s = re.sub(r"^#{1,6}\s*", "", s)
     s = s.strip("*_").strip()
@@ -151,11 +149,11 @@ def _classify_section_line(line: str) -> Tuple[Optional[str], str]:
     Supports both standalone headings ('TECHNICAL SKILLS') and inline headings
     ('Technical Skills: Python, React, SQL').
     """
-    cleaned = _strip_markdown_heading_syntax(line)
+    cleaned = _strip_heading_markers(line)
     if not cleaned or cleaned.startswith(("•", "-", "*")):
         return None, ""
 
-    # Check inline heading pattern: "Header: value1, value2"
+    # Inline heading pattern: "Header: value1, value2"
     if ":" in cleaned:
         prefix, _, remainder = cleaned.partition(":")
         prefix_norm = " ".join(prefix.strip("*_ ").lower().split())
@@ -242,29 +240,49 @@ def extract_hyperlinks_from_file(file_path: Path) -> List[str]:
     return list(dict.fromkeys(urls))
 
 
+def _extract_pdf_text_column_aware(file_path: Path) -> str:
+    """
+    Extracts PDF text preserving every individual line break (including unbulleted items)
+    while reading two-column sidebars in natural column order (left column first, then right).
+    """
+    doc = pymupdf.open(str(file_path))
+    all_pages: List[str] = []
+    try:
+        for page in doc:
+            page_mid_x = page.rect.width * 0.45
+            blocks = page.get_text("blocks")  # (x0, y0, x1, y1, text, block_no, block_type)
+            text_blocks = [b for b in blocks if b[6] == 0 and str(b[4]).strip()]
+
+            # Detect true two-column layout: multiple narrow blocks strictly on left AND right halves
+            left_blocks = [
+                b for b in text_blocks if b[2] <= page_mid_x + 25 and b[0] < page_mid_x - 20
+            ]
+            right_blocks = [b for b in text_blocks if b[0] >= page_mid_x - 15]
+
+            if len(left_blocks) >= 3 and len(right_blocks) >= 3:
+                left_blocks.sort(key=lambda b: (round(b[1], 1), round(b[0], 1)))
+                right_blocks.sort(key=lambda b: (round(b[1], 1), round(b[0], 1)))
+                ordered_blocks = left_blocks + right_blocks
+            else:
+                text_blocks.sort(key=lambda b: (round(b[1], 1), round(b[0], 1)))
+                ordered_blocks = text_blocks
+
+            page_lines: List[str] = []
+            for b in ordered_blocks:
+                for ln in str(b[4]).splitlines():
+                    if ln.strip():
+                        page_lines.append(ln.strip())
+            all_pages.append("\n".join(page_lines))
+    finally:
+        doc.close()
+
+    return sanitize_text("\n".join(all_pages))
+
+
 def extract_text_from_file(file_path: Path) -> str:
-    """
-    Uses layout-aware extraction for PDFs (preserving natural multi-column reading order)
-    and paragraph + table extraction for DOCX.
-    """
     suffix = file_path.suffix.lower()
     if suffix == ".pdf":
-        # 1. Layout-aware Markdown extraction handles multi-column sidebars & tables cleanly
-        try:
-            md_text = pymupdf4llm.to_markdown(str(file_path))
-            cleaned_md = sanitize_text(md_text)
-            if len(cleaned_md) >= 35:
-                return cleaned_md
-        except Exception:
-            pass
-
-        # 2. Fallback to standard PyMuPDF block extraction
-        doc = pymupdf.open(str(file_path))
-        try:
-            pages_text = [page.get_text("text") for page in doc]
-            return sanitize_text("\n".join(pages_text))
-        finally:
-            doc.close()
+        return _extract_pdf_text_column_aware(file_path)
 
     if suffix == ".docx":
         document = docx.Document(str(file_path))

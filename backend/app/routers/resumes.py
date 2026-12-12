@@ -88,7 +88,7 @@ async def upload_resume(
     raw_bytes = await file.read()
     if len(raw_bytes) > MAX_RESUME_BYTES:
         raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            status_code=status.HTTP_413_REQUEST_ENTITY_LARGE,
             detail="Resume file must be under 10 MB.",
         )
 
@@ -171,6 +171,7 @@ def start_resume_analysis(
         step_logs=steps,
     )
     resume.analysis_status = "analyzing"
+    resume.is_active = False
     db.add(analysis)
     db.commit()
     db.refresh(analysis)

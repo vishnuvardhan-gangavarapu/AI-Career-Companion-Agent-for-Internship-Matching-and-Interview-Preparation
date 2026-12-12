@@ -177,8 +177,11 @@ def run_resume_analysis_pipeline(resume_id: int, user_id: int, analysis_id: int)
 
         system_prompt = (
             "You are an expert ATS resume parser. Extract EVERY single detail accurately from any resume format "
-            "(single-column, two-column, fresher, student, graduate, or experienced) without omitting any section, "
-            "project, job, degree, certification, achievement, or custom section.\n\n"
+            "(single-column, two-column, fresher, student, graduate, or experienced).\n\n"
+            "COMPLETENESS RULES:\n"
+            "- Extract EVERY single certification listed in the Certifications section as its own object in `certifications` "
+            "(do not skip lines that lack bullet symbols).\n"
+            "- Extract EVERY project, job/internship, degree, achievement, and custom section in full without truncating arrays.\n\n"
             f"{skill_instruction}"
             "Return ONLY valid JSON with these exact keys:\n"
             "{\n"
@@ -203,8 +206,6 @@ def run_resume_analysis_pipeline(resume_id: int, user_id: int, analysis_id: int)
             "}"
         )
         user_prompt = (
-            f"Extracted Technical Skills Section Text:\n{regex_data.get('tech_skills_section_text') or '(None found)'}\n\n"
-            f"Extracted Soft Skills Section Text:\n{regex_data.get('soft_skills_section_text') or '(None found)'}\n\n"
             f"Contact & Link Hints: emails={regex_data['emails']}, phones={regex_data['phones']}, "
             f"linkedin={regex_data.get('linkedin')}, github={regex_data.get('github')}, "
             f"portfolio={regex_data.get('portfolio')}, all_urls={regex_data.get('urls')}\n\n"
