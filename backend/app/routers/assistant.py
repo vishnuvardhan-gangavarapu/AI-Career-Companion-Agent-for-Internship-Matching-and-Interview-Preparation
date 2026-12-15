@@ -1,5 +1,4 @@
 from datetime import datetime, timezone
-from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
@@ -73,6 +72,20 @@ def _gather_live_user_stats(user: User, db: Session) -> dict:
         )
         .first()
     )
+    profile = db.query(UserProfile).filter(UserProfile.user_id == user.id).first()
+    sections = (
+        db.query(ProfileSection.section_title)
+        .filter(ProfileSection.user_id == user.id)
+        .all()
+    )
+    user_skills = [
+        r[0]
+        for r in db.query(Skill.name)
+        .join(UserSkill, UserSkill.skill_id == Skill.id)
+        .filter(UserSkill.user_id == user.id)
+        .all()
+    ]
+
     catalog_total = db.query(func.count(Internship.id)).filter(Internship.is_available.is_(True)).scalar() or 0
     all_resumes = (
         db.query(Resume)
@@ -118,25 +131,18 @@ def _gather_live_user_stats(user: User, db: Session) -> dict:
             "reactivation_instructions": reactivation_note,
             "has_active_analyzed_resume": False,
             "resumes_list": resumes_summary,
+            "target_role": profile.target_role if profile else None,
+            "headline": profile.headline if profile else None,
+            "location": profile.location if profile else None,
+            "completion_percentage": profile.completion_percentage if profile else 0,
+            "profile_sections": [s[0] for s in sections],
+            "skills": user_skills,
+            "skills_count": len(user_skills),
             "total_notifications": len(recent_notifs),
             "unread_notifications": unread_notifs,
             "notifications_list": notifications_summary,
             "catalog_total": catalog_total,
         }
-
-    profile = db.query(UserProfile).filter(UserProfile.user_id == user.id).first()
-    sections = (
-        db.query(ProfileSection.section_title)
-        .filter(ProfileSection.user_id == user.id)
-        .all()
-    )
-    user_skills = [
-        r[0]
-        for r in db.query(Skill.name)
-        .join(UserSkill, UserSkill.skill_id == Skill.id)
-        .filter(UserSkill.user_id == user.id)
-        .all()
-    ]
 
     user_apps = (
         db.query(Application)

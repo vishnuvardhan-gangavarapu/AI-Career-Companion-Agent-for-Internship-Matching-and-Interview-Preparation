@@ -55,21 +55,37 @@ def _resolve_skill_category(skill_name: str, explicit_category: Optional[str]) -
 
 
 def recalculate_profile_completion(user: User, profile: UserProfile, db: Session) -> int:
+    """
+    Dynamically computes profile completion (0-100%) strictly from verified,
+    present database fields and existing files—with zero hardcoded floors.
+    """
     overrides = profile.profile_overrides or {}
-    effective_phone = overrides.get("phone") or user.phone
+    effective_name = (overrides.get("full_name") or user.full_name or "").strip()
+    effective_email = (overrides.get("email") or user.email or "").strip()
+    effective_phone = (overrides.get("phone") or user.phone or "").strip()
 
-    score = 15  # Base account registration
+    score = 0
+    if effective_name:
+        score += 10
+    if effective_email:
+        score += 10
     if effective_phone:
         score += 5
-    if profile.profile_photo_path:
-        score += 15
-    if profile.headline:
+
+    # Only award photo points if the file path exists on disk
+    if profile.profile_photo_path and Path(profile.profile_photo_path).exists():
         score += 10
-    if profile.target_role:
+    elif profile.profile_photo_path:
+        # Clean up stale pointer if ephemeral disk wiped the file
+        profile.profile_photo_path = None
+
+    if (profile.headline or "").strip():
         score += 10
-    if profile.location:
+    if (profile.target_role or "").strip():
+        score += 10
+    if (profile.location or "").strip():
         score += 5
-    if profile.summary:
+    if (profile.summary or "").strip():
         score += 10
 
     sections_count = (
@@ -84,19 +100,64 @@ def recalculate_profile_completion(user: User, profile: UserProfile, db: Session
         .filter(UserSkill.user_id == user.id)
         .count()
     )
-    if skills_count > 0:
+    if skills_count >= 5:
         score += 10
+    elif skills_count >= 1:
+        score += 5
 
     profile.completion_percentage = min(100, score)
     return profile.completion_percentage
 
 
+def _purge_stale_resume_profile_data(user: User, profile: UserProfile, db: Session) -> None:
+    """
+    Removes any lingering resume-derived profile data, sections, skills, or resume avatar
+    when the user has no active analyzed resume.
+    """
+    db.query(ProfileSection).filter(
+        ProfileSection.user_id == user.id,
+        ProfileSection.section_source == "resume",
+    ).delete(synchronize_session=False)
+
+    db.query(UserSkill).filter(
+        UserSkill.user_id == user.id,
+        UserSkill.source == "resume",
+    ).delete(synchronize_session=False)
+
+    overrides = dict(profile.profile_overrides or {})
+    had_resume_identity = bool(overrides.get("resume_identity"))
+
+    if had_resume_identity:
+        profile.headline = None
+        profile.target_role = None
+        profile.location = None
+        profile.summary = None
+
+        for key in (
+            "resume_identity",
+            "full_name",
+            "email",
+            "phone",
+            "linkedin_url",
+            "github_url",
+            "portfolio_url",
+            "all_links",
+        ):
+            overrides.pop(key, None)
+        profile.profile_overrides = overrides
+
+    if profile.profile_photo_path and "resume_avatar_" in Path(profile.profile_photo_path).name:
+        Path(profile.profile_photo_path).unlink(missing_ok=True)
+        profile.profile_photo_path = None
+
+
 def _get_or_create_profile(user: User, db: Session) -> UserProfile:
     profile = db.query(UserProfile).filter(UserProfile.user_id == user.id).first()
     if not profile:
-        profile = UserProfile(user_id=user.id, profile_overrides={}, completion_percentage=15)
+        profile = UserProfile(user_id=user.id, profile_overrides={}, completion_percentage=0)
         db.add(profile)
         db.flush()
+        recalculate_profile_completion(user, profile, db)
     return profile
 
 
@@ -116,7 +177,11 @@ def get_profile(
         .first()
     )
 
-    # Backfill resume-extracted identity into profile_overrides if missing
+    if not active_resume:
+        # Self-heal any leftover resume-synced data if the active resume was deleted
+        _purge_stale_resume_profile_data(current_user, profile, db)
+
+    # Backfill resume-extracted identity into profile_overrides if missing while active_resume exists
     overrides = dict(profile.profile_overrides or {})
     if active_resume and not overrides.get("email"):
         latest_analysis = (
@@ -131,18 +196,16 @@ def get_profile(
         if latest_analysis and isinstance(latest_analysis.extracted_data, dict):
             ed = latest_analysis.extracted_data
             contacts = ed.get("contacts") or {}
-            overrides.setdefault("full_name", ed.get("full_name") or current_user.full_name)
-            overrides.setdefault(
-                "email",
-                ed.get("email") or (contacts.get("emails")[0] if contacts.get("emails") else current_user.email),
-            )
-            overrides.setdefault(
-                "phone",
-                ed.get("phone") or (contacts.get("phones")[0] if contacts.get("phones") else current_user.phone or ""),
-            )
-            overrides.setdefault("linkedin_url", ed.get("linkedin_url") or contacts.get("linkedin") or "")
-            overrides.setdefault("github_url", ed.get("github_url") or contacts.get("github") or "")
-            overrides.setdefault("portfolio_url", ed.get("portfolio_url") or contacts.get("portfolio") or "")
+            resume_identity = {
+                "full_name": ed.get("full_name") or current_user.full_name,
+                "email": ed.get("email") or (contacts.get("emails")[0] if contacts.get("emails") else current_user.email),
+                "phone": ed.get("phone") or (contacts.get("phones")[0] if contacts.get("phones") else current_user.phone or ""),
+                "linkedin_url": ed.get("linkedin_url") or contacts.get("linkedin") or "",
+                "github_url": ed.get("github_url") or contacts.get("github") or "",
+                "portfolio_url": ed.get("portfolio_url") or contacts.get("portfolio") or "",
+            }
+            overrides.update(resume_identity)
+            overrides["resume_identity"] = resume_identity
             profile.profile_overrides = overrides
 
     sections = (
@@ -177,7 +240,7 @@ def get_profile(
 
     photo_url = (
         f"/api/profile/photo?v={int(profile.updated_at.timestamp())}"
-        if profile.profile_photo_path
+        if profile.profile_photo_path and Path(profile.profile_photo_path).exists()
         else None
     )
 
@@ -258,7 +321,7 @@ async def upload_profile_photo(
     raw_bytes = await file.read()
     if len(raw_bytes) > MAX_PHOTO_BYTES:
         raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            status_code=status.HTTP_413_REQUEST_ENTITY_LARGE,
             detail="Profile photo must be under 5 MB.",
         )
 
@@ -366,7 +429,7 @@ def update_profile_summary(
         user_id=current_user.id,
         notification_type="profile_updated",
         title="Profile Updated",
-        message=f"Your Main Profile details were saved ({pct}% complete).",
+        message=f"Your Profile details were saved ({pct}% complete).",
     )
     db.commit()
 

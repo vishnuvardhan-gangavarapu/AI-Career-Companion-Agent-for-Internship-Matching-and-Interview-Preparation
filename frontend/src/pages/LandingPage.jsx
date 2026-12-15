@@ -278,7 +278,7 @@ export default function LandingPage() {
   const [activeModuleIdx, setActiveModuleIdx] = useState(0);
   const [openFaq, setOpenFaq] = useState(0);
 
-  // Smooth Scrollspy: sync active liquid bubble in Navbar & Right Dock while scrolling
+  // Smooth Scrollspy: sync active liquid bubble in Navbar & Floating Dock while scrolling
   useEffect(() => {
     const ids = NAV_LINKS.map((n) => n.id);
     const handleScroll = () => {
@@ -312,10 +312,10 @@ export default function LandingPage() {
       <div className="lp27-orb lp27-orb-3" />
 
       {/* FIXED LIQUID GLASS TOP NAVBAR */}
-      <header className="fixed top-0 left-0 right-0 z-50 px-4 sm:px-8 pt-4">
-        <nav className="max-w-7xl mx-auto ios-glass-bar rounded-full px-4 sm:px-6 py-2 flex items-center justify-between gap-4">
+      <header className="fixed top-0 left-0 right-0 z-50 px-3 sm:px-8 pt-3 sm:pt-4">
+        <nav className="max-w-7xl mx-auto ios-glass-bar rounded-full px-3.5 sm:px-6 py-2 flex items-center justify-between gap-2 sm:gap-4">
           <Link to="/" className="flex items-center shrink-0 focus:outline-none">
-            <BrandLogo className="h-10 sm:h-11 w-auto object-contain" />
+            <BrandLogo className="h-9 sm:h-11 w-auto object-contain" />
           </Link>
 
           {/* Frosted Bubble Nav Track */}
@@ -351,16 +351,16 @@ export default function LandingPage() {
             })}
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             <Link
               to="/login"
-              className="ios-btn-white px-4 py-2 rounded-full text-xs sm:text-sm font-bold"
+              className="ios-btn-white px-3.5 sm:px-4 py-2 rounded-full text-xs sm:text-sm font-bold"
             >
               Log In
             </Link>
             <Link
               to="/register"
-              className="ios-btn-primary px-5 py-2 rounded-full text-xs sm:text-sm font-bold"
+              className="ios-btn-primary px-4 sm:px-5 py-2 rounded-full text-xs sm:text-sm font-bold"
             >
               Sign Up Free
             </Link>
@@ -368,8 +368,11 @@ export default function LandingPage() {
         </nav>
       </header>
 
-      {/* FLOATING RIGHT-SIDE LIQUID GLASS QUICK-JUMP DOCK (Desktop) */}
-      <aside className="hidden xl:flex fixed right-5 top-1/2 -translate-y-1/2 z-40 ios-floating-dock rounded-full p-2 flex-col gap-1.5">
+      {/* FLOATING RIGHT-SIDE LIQUID GLASS QUICK-JUMP CAPSULE DOCK (Tablet, Laptop & Desktop) */}
+      <aside
+        aria-label="Quick Section Navigation"
+        className="hidden sm:flex fixed right-3 md:right-5 top-1/2 -translate-y-1/2 z-40 ios-floating-dock rounded-full p-1.5 md:p-2 flex-col gap-1.5"
+      >
         {SIDEBAR_SECTIONS.map((sec) => {
           const Icon = sec.icon;
           const isSelected = activeSide === sec.id;
@@ -378,11 +381,12 @@ export default function LandingPage() {
               key={sec.id}
               href={sec.href}
               title={sec.label}
+              aria-label={sec.label}
               onClick={() => {
                 setActiveSide(sec.id);
                 setHoveredNav(sec.id);
               }}
-              className="relative w-11 h-11 rounded-full flex items-center justify-center transition group"
+              className="relative w-10 h-10 md:w-11 md:h-11 rounded-full flex items-center justify-center transition group"
             >
               {isSelected && (
                 <motion.span
@@ -397,8 +401,42 @@ export default function LandingPage() {
         })}
       </aside>
 
+      {/* FLOATING BOTTOM LIQUID GLASS QUICK-JUMP CAPSULE DOCK (Mobile Phones < 640px) */}
+      <nav
+        aria-label="Mobile Section Navigation"
+        style={{ bottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
+        className="flex sm:hidden fixed left-1/2 -translate-x-1/2 z-40 ios-floating-dock rounded-full px-2.5 py-1.5 items-center gap-1.5 shadow-lg"
+      >
+        {SIDEBAR_SECTIONS.map((sec) => {
+          const Icon = sec.icon;
+          const isSelected = activeSide === sec.id;
+          return (
+            <a
+              key={sec.id}
+              href={sec.href}
+              title={sec.label}
+              aria-label={sec.label}
+              onClick={() => {
+                setActiveSide(sec.id);
+                setHoveredNav(sec.id);
+              }}
+              className="relative w-10 h-10 rounded-full flex items-center justify-center transition"
+            >
+              {isSelected && (
+                <motion.span
+                  layoutId="ios-mobile-dock-bubble"
+                  transition={{ type: 'spring', stiffness: 380, damping: 28 }}
+                  className="absolute inset-0 rounded-full ios-liquid-bubble -z-10"
+                />
+              )}
+              <Icon className="w-5 h-5 relative z-10" />
+            </a>
+          );
+        })}
+      </nav>
+
       {/* MAIN CONTENT */}
-      <main className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-8 pt-28 pb-24 space-y-24">
+      <main className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-8 sm:pr-20 lg:pr-24 pt-24 sm:pt-28 pb-28 sm:pb-24 space-y-20 sm:space-y-24">
         {/* SECTION 1: HERO */}
         <section id="overview" className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center scroll-mt-28">
           <motion.div
@@ -408,13 +446,13 @@ export default function LandingPage() {
             className="lg:col-span-6 space-y-6"
           >
             <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full ios-glass-bar text-xs font-extrabold">
-              <SparklesColorIcon className="w-4 h-4" />
+              <SparklesColorIcon className="w-4 h-4 shrink-0" />
               <span className="bg-gradient-to-r from-blue-700 via-sky-600 to-violet-700 bg-clip-text text-transparent">
                 All-in-One AI Career Platform for Students, Graduates & PG
               </span>
             </div>
 
-            <h1 className="text-4xl sm:text-5xl lg:text-[3.35rem] font-extrabold tracking-tight text-slate-950 leading-[1.1]">
+            <h1 className="text-3xl sm:text-5xl lg:text-[3.35rem] font-extrabold tracking-tight text-slate-950 leading-[1.1]">
               Find,{' '}
               <span className="bg-gradient-to-r from-blue-600 via-sky-500 to-cyan-500 bg-clip-text text-transparent">
                 Match, Prepare & Apply
@@ -487,7 +525,7 @@ export default function LandingPage() {
                 />
 
                 <div className="absolute top-3.5 left-3.5 ios-float-badge rounded-2xl px-3.5 py-2.5 flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-xl bg-emerald-50/90 border border-emerald-200 flex items-center justify-center">
+                  <div className="w-8 h-8 rounded-xl bg-emerald-50/90 border border-emerald-200 flex items-center justify-center shrink-0">
                     <AtsBuilderColorIcon className="w-5 h-5" />
                   </div>
                   <div>
@@ -499,7 +537,7 @@ export default function LandingPage() {
                 </div>
 
                 <div className="absolute bottom-3.5 right-3.5 ios-float-badge rounded-2xl px-3.5 py-2.5 flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-xl bg-blue-50/90 border border-blue-200 flex items-center justify-center">
+                  <div className="w-8 h-8 rounded-xl bg-blue-50/90 border border-blue-200 flex items-center justify-center shrink-0">
                     <ApplicationsColorIcon className="w-5 h-5" />
                   </div>
                   <div>
@@ -632,7 +670,7 @@ export default function LandingPage() {
             >
               <div className="lg:col-span-6 space-y-5">
                 <div className="flex items-center gap-3">
-                  <div className="w-11 h-11 rounded-2xl bg-white/85 backdrop-blur-xl border border-white shadow-2xs flex items-center justify-center">
+                  <div className="w-11 h-11 rounded-2xl bg-white/85 backdrop-blur-xl border border-white shadow-2xs flex items-center justify-center shrink-0">
                     <CurrentModuleIcon className="w-6 h-6" />
                   </div>
                   <span
@@ -862,7 +900,7 @@ export default function LandingPage() {
       </main>
 
       {/* LIQUID GLASS MULTI-COLUMN COMPANY FOOTER */}
-      <footer className="px-4 sm:px-8 pb-8">
+      <footer className="px-4 sm:px-8 pb-24 sm:pb-8">
         <div className="max-w-7xl mx-auto ios-glass-bar rounded-[2.2rem] p-8 sm:p-10">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 pb-8 border-b border-white/80">
             {/* Column 1: Brand */}

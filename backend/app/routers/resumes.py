@@ -13,9 +13,9 @@ from app.core.dependencies import (
     get_user_storage_dir,
     require_active_account,
 )
-from app.models.models import Resume, ResumeAnalysis, User, UserProfile
+from app.models.models import ProfileSection, Resume, ResumeAnalysis, User, UserProfile, UserSkill
 from app.routers.auth import build_user_session_state
-from app.routers.profile import recalculate_profile_completion
+from app.routers.profile import _purge_stale_resume_profile_data, recalculate_profile_completion
 from app.services.notification_service import create_notification
 from app.services.resume_pipeline import (
     PIPELINE_STEPS,
@@ -349,14 +349,38 @@ def delete_resume(
 
     was_active = resume.is_active
     resume_name = resume.resume_name
+    deleted_resume_id = resume.id
     Path(resume.file_path).unlink(missing_ok=True)
 
-    # Cascade deletes resume_analyses, resume-derived profile_sections, and resume user_skills
+    # Explicitly purge any resume-derived profile sections and skills linked to this resume
+    db.query(ProfileSection).filter(
+        ProfileSection.user_id == current_user.id,
+        (ProfileSection.source_resume_id == deleted_resume_id) | (ProfileSection.section_source == "resume"),
+    ).delete(synchronize_session=False)
+
+    db.query(UserSkill).filter(
+        UserSkill.user_id == current_user.id,
+        (UserSkill.source_resume_id == deleted_resume_id) | (UserSkill.source == "resume"),
+    ).delete(synchronize_session=False)
+
     db.delete(resume)
     db.flush()
 
     profile = db.query(UserProfile).filter(UserProfile.user_id == current_user.id).first()
     if profile:
+        remaining_active = (
+            db.query(Resume)
+            .filter(
+                Resume.user_id == current_user.id,
+                Resume.is_active.is_(True),
+                Resume.analysis_status == "analyzed",
+            )
+            .first()
+        )
+        if was_active and not remaining_active:
+            _purge_stale_resume_profile_data(current_user, profile, db)
+            profile.updated_at = datetime.now(timezone.utc)
+
         recalculate_profile_completion(current_user, profile, db)
 
     create_notification(
@@ -365,7 +389,7 @@ def delete_resume(
         notification_type="resume_deleted",
         title="Resume Deleted",
         message=(
-            f"Deleted active analyzed resume '{resume_name}'. Workspace switched to Default Mode until another resume is analyzed."
+            f"Deleted active analyzed resume '{resume_name}'. Resume-synced profile data cleared and workspace switched to Default Mode."
             if was_active
             else f"Deleted resume '{resume_name}'."
         ),

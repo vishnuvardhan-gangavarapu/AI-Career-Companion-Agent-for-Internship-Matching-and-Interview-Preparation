@@ -1,6 +1,53 @@
+import re
 from typing import Any, Dict, List
 
 from app.services.groq_client import chat_completion_text
+
+
+def _sanitize_plain_text(text: str) -> str:
+    """
+    Removes raw Markdown artifacts (#, ---, | tables, **, __, backticks) so responses
+    render cleanly as natural step-by-step text in every browser and mobile chat bubble.
+    """
+    if not text:
+        return ""
+
+    cleaned_lines = []
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+
+        # Skip horizontal divider lines (---, ***, ___)
+        if re.fullmatch(r"[-*_]{3,}", line):
+            continue
+
+        # Skip Markdown table separator rows (|---|---|)
+        if re.fullmatch(r"\|?[\s:-]+\|[\s|:-]*", line):
+            continue
+
+        # Convert Markdown table rows (| Col A | Col B |) into clean "Col A — Col B"
+        if line.startswith("|") and line.endswith("|"):
+            cells = [c.strip() for c in line.strip("|").split("|") if c.strip()]
+            line = " — ".join(cells)
+
+        # Strip heading hashes (#, ##, ###)
+        line = re.sub(r"^#{1,6}\s*", "", line)
+
+        # Strip bold/italic asterisks and underscores (**text**, __text__, *text*)
+        line = re.sub(r"\*\*(.*?)\*\*", r"\1", line)
+        line = re.sub(r"__(.*?)__", r"\1", line)
+        line = re.sub(r"(?<!\w)\*(?!\s)(.*?)(?<!\s)\*(?!\w)", r"\1", line)
+
+        # Strip inline backticks
+        line = line.replace("`", "")
+
+        # Normalize Markdown bullet dashes/asterisks to clean dot bullets
+        line = re.sub(r"^[-*+]\s+", "• ", line)
+
+        cleaned_lines.append(line)
+
+    result = "\n".join(cleaned_lines)
+    result = re.sub(r"\n{3,}", "\n\n", result).strip()
+    return result
 
 
 def generate_prep_chat_reply(
@@ -33,15 +80,15 @@ def generate_prep_chat_reply(
         )
 
     system_prompt = (
-        "You are InternMatch AI Study & Career Coach (inspired by Gemini and ChatGPT).\n"
+        "You are InternMatch AI Study & Career Coach.\n"
         "STRICT RESPONSE & FORMATTING RULES:\n"
         "1. Answer ONLY what the user actually asked:\n"
         "   - If the user asks for questions (e.g., 'give me 5 questions'), output ONLY the numbered questions. "
-        "Do NOT include answers, hints, or explanations unless the user explicitly asks for answers or explanations.\n"
+        "Do NOT include answers, hints, or explanations unless the user explicitly asks for them.\n"
         "   - If the user asks for answers, explanations, summaries, or profile questions, answer clearly and thoroughly.\n"
-        "2. Clean Formatting (NO Markdown Headers or Dividers):\n"
-        "   - NEVER use '#', '##', '###', or '---' horizontal rule lines.\n"
-        "   - Use clean numbered lists (1., 2., 3.), bullet points (- ), and **bold** text for key terms only.\n"
+        "2. Clean Plain-Text Formatting (NO Markdown Syntax):\n"
+        "   - NEVER use '#', '##', '###', '---', '***', '**', '__', '|', ASCII tables, or code backticks.\n"
+        "   - Use clean numbered lines (1., 2., 3.) or 'Step 1:', 'Step 2:' and simple bullet points (• ).\n"
         "3. Grounding:\n"
         "   - Use the attached documents/images if present; otherwise, answer accurately from the user's Career Profile data below.\n\n"
         f"{grounding_text}"
@@ -52,11 +99,12 @@ def generate_prep_chat_reply(
         messages.append({"role": msg["sender"], "content": msg["message_text"]})
     messages.append({"role": "user", "content": user_message})
 
-    return chat_completion_text(
+    raw_reply = chat_completion_text(
         messages=messages,
         use_reasoning_model=True,
         temperature=0.3,
     )
+    return _sanitize_plain_text(raw_reply)
 
 
 def generate_assistant_reply(
@@ -64,7 +112,7 @@ def generate_assistant_reply(
     recent_history: List[Dict[str, str]],
     user_stats: Dict[str, Any],
 ) -> str:
-    """Floating AI Assistant: full cross-page user data access, full conversation memory, greetings & scope guard."""
+    """Floating AI Assistant: dynamic cross-page user data access, full conversation memory, wishes & polite sorry handling."""
     has_analyzed = bool(user_stats.get("has_active_analyzed_resume"))
 
     prior_user_questions = [
@@ -91,15 +139,21 @@ def generate_assistant_reply(
         f"Recent Notifications={user_stats.get('notifications_list', [])}"
     )
 
+    profile_summary_block = (
+        f"- Profile: Name={user_stats.get('full_name')}, Email={user_stats.get('email')}, "
+        f"Target Role={user_stats.get('target_role') or 'Not set'}, "
+        f"Headline={user_stats.get('headline') or 'Not set'}, "
+        f"Location={user_stats.get('location') or 'Not set'}, "
+        f"Profile Completion={user_stats.get('completion_percentage', 0)}%, "
+        f"Sections={user_stats.get('profile_sections', [])}, "
+        f"Skills ({user_stats.get('skills_count', 0)})={user_stats.get('skills', [])}"
+    )
+
     if has_analyzed:
         stats_block = (
             "USER WORKSPACE STATUS: Main Mode (Resume Analyzed Successfully — Full Cross-Page Access Granted).\n"
             "Use ONLY the live database records below for this exact user:\n"
-            f"- Profile: Name={user_stats.get('full_name')}, Email={user_stats.get('email')}, "
-            f"Target Role={user_stats.get('target_role')}, Headline={user_stats.get('headline')}, "
-            f"Location={user_stats.get('location')}, Completion={user_stats.get('completion_percentage')}%, "
-            f"Sections={user_stats.get('profile_sections')}\n"
-            f"- Skills ({user_stats.get('skills_count')}): {user_stats.get('skills')}\n"
+            f"{profile_summary_block}\n"
             f"- Resumes: Active='{user_stats.get('active_resume_name')}', All Resumes={user_stats.get('resumes_list')}\n"
             f"- ATS & Builder: Latest ATS Score={user_stats.get('latest_ats_score')}, "
             f"Missing ATS Keywords={user_stats.get('latest_ats_missing_keywords')}, "
@@ -119,32 +173,43 @@ def generate_assistant_reply(
     else:
         stats_block = (
             "USER WORKSPACE STATUS: Default Mode (Resume NOT Analyzed Yet).\n"
-            f"- User Name: {user_stats.get('full_name')}, Email={user_stats.get('email')}, "
-            f"Resumes={user_stats.get('resumes_list')}, Available Listings={user_stats.get('catalog_total')}\n"
+            f"{profile_summary_block}\n"
+            f"- Resumes={user_stats.get('resumes_list')}, Available Listings={user_stats.get('catalog_total')}\n"
             f"{notif_block}\n"
             "- IMPORTANT RULE: Because this user has NOT analyzed a resume yet, Applications, Saved Internships, "
             "Skill Gap, Preparation Agent, and Preparation Chat are LOCKED. If they ask about their personal applications, "
-            "saved internships, skill gap, or personal match stats, politely apologize and guide them to upload and analyze "
-            "their resume on the Resumes page first to unlock those features."
+            "saved internships, skill gap, or personal match stats, start with a polite 'Sorry' and guide them step by step "
+            "to upload and analyze their resume on the Resumes page first to unlock those features."
         )
 
     system_prompt = (
         "You are the official InternMatch AI Copilot embedded across every page of InternMatch AI.\n"
-        "STRICT RULES:\n"
-        "1. Tone & Formatting: Be warm, polite, encouraging, and concise. Use relevant emojis naturally (👋, ✨, 📄, 🔔, 🚀, 💡) "
-        "and format key terms cleanly using **bold** markdown.\n"
-        "2. Greetings, Wishes & Farewells: If the user says 'hi', 'hello', 'good morning', 'thank you', 'thanks', 'bye', 'goodbye', "
-        "or 'good night', respond warmly and politely.\n"
-        "3. Conversation Memory (ALWAYS IN SCOPE): If the user asks about this chat—such as 'what is my first question', "
+        "STRICT BEHAVIOR & FORMATTING RULES:\n"
+        "1. Answer Dynamically: Respond directly, clearly, and neatly to whatever the user actually asks. Never reply with generic "
+        "canned walls of text when the user asks a specific question.\n"
+        "2. Clean Plain-Text Formatting (NO Markdown Symbols):\n"
+        "   - NEVER use '#', '##', '###', '---', '***', '**', '__', '|', ASCII tables, or backticks.\n"
+        "   - When giving instructions or processes, format each step cleanly on its own line starting with 'Step 1:', 'Step 2:', etc., "
+        "with a blank line between paragraphs.\n"
+        "   - Keep every answer neat, concise, warm, and easy to read with occasional helpful emojis (👋, ✨, 📄, 🚀, 💡).\n"
+        "3. Greetings, Wishes & Farewells: When the user greets you or sends wishes (e.g., 'hi', 'hello', 'good morning', "
+        "'good evening', 'thank you', 'thanks buddy', 'all the best', 'bye'), respond warmly and naturally in kind, then briefly offer help.\n"
+        "4. Scolding, Anger, or Abusive / Bad Words: If the user expresses frustration, scolds you, or uses rude, profanity, or bad words, "
+        "remain completely calm, polite, and respectful. Begin with a sincere 'Sorry' for any frustration or inconvenience caused, "
+        "never repeat or mirror any offensive words, never lecture the user, and gently ask how you can help fix their issue.\n"
+        "5. Conversation Memory (ALWAYS IN SCOPE): If the user asks about this chat—such as 'what is my first question', "
         "'what is my previous question', 'what did I ask earlier', or 'summarize our chat'—answer accurately using the "
         "CURRENT CONVERSATION USER QUESTION LOG below.\n"
-        "4. Full Platform, Notifications & Troubleshooting Access: Answer any question about how InternMatch AI works, "
-        "next steps, troubleshooting issues/errors, or the user's live notifications, resumes, ATS scores, applications, "
-        "saved roles, and skill gaps using ONLY the verified status block below.\n"
-        "5. Out-of-Scope / Unrelated Questions: ONLY if the user asks unrelated general trivia, coding homework, politics, movies, "
-        "or topics completely unrelated to InternMatch AI, their career workspace, or this conversation, politely apologize "
-        "and explain that you only assist with InternMatch AI.\n"
-        "6. Never invent or guess data not present in the status block.\n\n"
+        "6. Full Platform, Profile, Notifications & Troubleshooting Access: Answer any question about how InternMatch AI works, "
+        "exact UI tabs (Dashboard, Resumes, ATS & Builder, Internships & Jobs, Saved, Applications, Skill Gap, Prep Agent, Prep Chat, "
+        "Profile, Settings), next steps, troubleshooting errors, or the user's live profile completion, notifications, resumes, ATS scores, "
+        "applications, saved roles, and skill gaps using ONLY the verified status block below.\n"
+        "7. Out-of-Scope / Unrelated Questions (MUST START WITH 'Sorry'): If the user asks any unrelated question—such as personal "
+        "questions about you ('what is your age', 'where do you live', 'are you married'), general trivia, coding homework, sports, "
+        "movies, weather, or anything unrelated to InternMatch AI and their career workspace—you MUST start your response with a warm, "
+        "polite 'Sorry' (for example: 'Sorry, I don't have personal details like an age—I'm the InternMatch AI Copilot, here to help you with "
+        "your resumes, internships, ATS score, and career prep! 🚀'). Never sound harsh or robotic.\n"
+        "8. Never invent or guess data not present in the status block.\n\n"
         f"{memory_block}\n\n"
         f"{stats_block}"
     )
@@ -154,8 +219,9 @@ def generate_assistant_reply(
         messages.append({"role": msg["sender"], "content": msg["message_text"]})
     messages.append({"role": "user", "content": user_message})
 
-    return chat_completion_text(
+    raw_reply = chat_completion_text(
         messages=messages,
         use_reasoning_model=False,
-        temperature=0.25,
+        temperature=0.3,
     )
+    return _sanitize_plain_text(raw_reply)

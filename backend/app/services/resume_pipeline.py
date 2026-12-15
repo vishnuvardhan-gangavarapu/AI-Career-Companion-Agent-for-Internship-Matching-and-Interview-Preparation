@@ -52,6 +52,29 @@ def initial_step_logs() -> List[Dict[str, Any]]:
     ]
 
 
+def _format_friendly_pipeline_error(exc: Exception, step_key: str) -> str:
+    """Translates raw technical or API errors into clear, human-friendly messages."""
+    raw = str(exc or "").strip()
+    lower = raw.lower()
+
+    if "not found on server storage" in lower:
+        return "We could not find your uploaded resume file on the server. Please upload your resume again and retry."
+    if "not extract enough readable text" in lower:
+        return "We could not read enough text from this file. It may be a scanned image PDF—please upload a standard text-based PDF, DOCX, or TXT resume."
+    if "rate_limit" in lower or "429" in lower or "too many requests" in lower:
+        return "Our AI engine is handling high traffic right now. Please wait 15–30 seconds and click Analyze again."
+    if "json_validate_failed" in lower or "could not be structured" in lower or "json" in lower:
+        return "The AI had trouble organizing a section of this resume layout. Please click Analyze again to retry."
+    if "timeout" in lower or "timed out" in lower or "connection" in lower:
+        return "Connection to the AI service timed out. Please check your internet connection and click Analyze again."
+    if "api_key" in lower or "not configured" in lower or "401" in lower:
+        return "AI analysis service is temporarily unavailable. Please try again in a few moments."
+    if step_key == "profile_skill_sync":
+        return "We extracted your resume, but hit a temporary issue saving it to your profile. Please click Analyze again."
+
+    return "Something went wrong while analyzing your resume. Please click Analyze again or try uploading a clean PDF/DOCX file."
+
+
 def _update_step(
     db: Session,
     analysis: ResumeAnalysis,
@@ -178,7 +201,8 @@ def run_resume_analysis_pipeline(resume_id: int, user_id: int, analysis_id: int)
         system_prompt = (
             "You are an expert ATS resume parser. Extract EVERY single detail accurately from any resume format "
             "(single-column, two-column, fresher, student, graduate, or experienced).\n\n"
-            "COMPLETENESS RULES:\n"
+            "STRICT JSON RULES:\n"
+            "- Output strictly valid RFC-8259 JSON with plain string values only. Never write JavaScript expressions like .replace() or comments inside JSON.\n"
             "- Extract EVERY single certification listed in the Certifications section as its own object in `certifications` "
             "(do not skip lines that lack bullet symbols).\n"
             "- Extract EVERY project, job/internship, degree, achievement, and custom section in full without truncating arrays.\n\n"
@@ -463,17 +487,19 @@ def run_resume_analysis_pipeline(resume_id: int, user_id: int, analysis_id: int)
 
     except Exception as exc:
         db.rollback()
-        err_msg = sanitize_text(str(exc))[:500]
+        failed_key = PIPELINE_STEPS[current_step_idx]["key"]
+        friendly_msg = _format_friendly_pipeline_error(exc, failed_key)
+
         resume = db.query(Resume).filter(Resume.id == resume_id).first()
         analysis = db.query(ResumeAnalysis).filter(ResumeAnalysis.id == analysis_id).first()
         if analysis:
             failed_logs = deepcopy(analysis.step_logs or initial_step_logs())
             failed_logs[current_step_idx]["status"] = "failed"
-            failed_logs[current_step_idx]["detail"] = err_msg
+            failed_logs[current_step_idx]["detail"] = friendly_msg
             analysis.status = "failed"
-            analysis.failed_step = failed_logs[current_step_idx]["key"]
+            analysis.failed_step = failed_key
             analysis.step_logs = failed_logs
-            analysis.error_message = err_msg
+            analysis.error_message = friendly_msg
             analysis.completed_at = datetime.now(timezone.utc)
         if resume:
             resume.analysis_status = "failed"
@@ -483,8 +509,8 @@ def run_resume_analysis_pipeline(resume_id: int, user_id: int, analysis_id: int)
             db=db,
             user_id=user_id,
             notification_type="resume_analysis_failed",
-            title="Resume Analysis Failed",
-            message=f"Analysis failed at step '{PIPELINE_STEPS[current_step_idx]['label']}': {err_msg}",
+            title="Resume Analysis Needs Retry",
+            message=f"Could not complete '{PIPELINE_STEPS[current_step_idx]['label']}': {friendly_msg}",
             related_entity_type="resume",
             related_entity_id=resume_id,
         )
